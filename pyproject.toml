@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "yafflasher"
-version = "0.2.0"
+version = "0.1.0"
 description = "Yet Another Freaking Flasher - CH341 SPI NOR and I2C EEPROM utility"
 readme = "README.md"
 requires-python = ">=3.10"

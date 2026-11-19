@@ -35,10 +35,13 @@ USB-to-I2C interface, with multi-chip CH34x family support (CH347, CH340,
 UART terminal). The plan lives in
 [plans/milestones.md](plans/milestones.md):
 
-- **v0.3.0** — flasher robustness: 4-byte SPI addressing, JEDEC-ID database,
-  EEPROM autodetect, CH34x backend abstraction
-- **v0.4.0** — general-purpose I2C: raw transactions, register helpers,
-  device-class hints, reusable Python library API; CH347/CH340 bring-up
+- **v0.1.0** — the flasher release: CLI plus an stdlib **Tkinter GUI**,
+  flasher robustness (4-byte SPI addressing, JEDEC-ID database, EEPROM
+  autodetect), CH34x backend abstraction, general-purpose I2C CLI
+  groundwork
+- **v0.2.0** — onboarding and hardware testing of new CH34x family chips
+  (CH347 SPI/I2C, CH340/CH341 UART), UART terminal, library API and GUI
+  support for general-purpose I2C
 
 ## Features
 

@@ -68,15 +68,15 @@ Standard 24-bit SPI NOR command set used by `yafflasher/flash.py`:
 | JEDEC ID | `0x9F` |
 
 Chips above 16 MiB usually need a 4-byte address mode, which is not
-implemented yet (planned for v0.3.0 — see
+implemented yet (planned for v0.1.0 — see
 [plans/milestones.md](../plans/milestones.md)).
 
 ## CH34x family scope
 
 YAFFlasher currently implements the CH341 (`1a86:5512`) protocol only. The
 [roadmap](../plans/milestones.md) targets CH347 (`1a86:55DB`) SPI/I2C and
-CH340/CH341 UART support in later milestones; their protocol details will be
-documented here as those backends are brought up.
+CH340/CH341 UART onboarding and validation in v0.2.0; their protocol
+details will be documented here as those backends are brought up.
 
 ## References
 
