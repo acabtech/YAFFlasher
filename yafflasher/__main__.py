@@ -1,0 +1,136 @@
+"""Command-line entry point: python3 -m yafflasher <spi|i2c> <command>."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+
+from . import __version__
+from .flash import NorFlash
+from .i2c import CH341I2C, Eeprom
+from .spi import SPI
+
+
+def _require_root() -> None:
+    if os.geteuid() != 0:
+        sys.exit("Root required for direct USB/spidev access. Re-run with: pkexec python3 -m yafflasher ...")
+
+
+def _dump(data: bytes, offset: int = 0) -> None:
+    for i in range(0, len(data), 16):
+        chunk = data[i : i + 16]
+        ascii_ = "".join(chr(c) if 32 <= c < 127 else "." for c in chunk)
+        print(f"{offset + i:08x}  {chunk.hex(' '):<47}  |{ascii_}|")
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="yafflasher",
+        description="Yet Another Freaking Flasher - CH341 SPI NOR and I2C EEPROM utility",
+    )
+    p.add_argument("--version", action="version", version=f"YAFFlasher {__version__}")
+    sub = p.add_subparsers(dest="transport", required=True)
+
+    spi = sub.add_parser("spi", help="SPI NOR flash via /dev/spidev0.0")
+    sp = spi.add_subparsers(dest="command", required=True)
+    sp.add_parser("probe", help="read JEDEC ID and status register")
+    r = sp.add_parser("read", help="read flash contents")
+    r.add_argument("--offset", type=lambda x: int(x, 0), default=0)
+    r.add_argument("--length", type=lambda x: int(x, 0), default=256)
+    r.add_argument("--output")
+    e = sp.add_parser("erase", help="erase flash")
+    eg = e.add_mutually_exclusive_group(required=True)
+    eg.add_argument("--sector", action="store_true", help="erase 4 KiB sector at --offset")
+    eg.add_argument("--chip", action="store_true", help="whole-chip erase")
+    e.add_argument("--offset", type=lambda x: int(x, 0), default=0)
+    w = sp.add_parser("write", help="program flash from a binary file")
+    w.add_argument("--offset", type=lambda x: int(x, 0), default=0)
+    w.add_argument("--input", required=True)
+
+    i2c = sub.add_parser("i2c", help="I2C EEPROM via the CH341 USB interface")
+    ip = i2c.add_subparsers(dest="command", required=True)
+    s = ip.add_parser("scan", help="scan I2C addresses")
+    s.add_argument("--first", type=lambda x: int(x, 0), default=0x03)
+    s.add_argument("--last", type=lambda x: int(x, 0), default=0x77)
+    pr = ip.add_parser("probe", help="check whether an EEPROM responds")
+    pr.add_argument("--addr", type=lambda x: int(x, 0), default=0x50)
+    ir = ip.add_parser("read", help="read EEPROM contents")
+    ir.add_argument("--addr", type=lambda x: int(x, 0), default=0x50)
+    ir.add_argument("--offset", type=lambda x: int(x, 0), default=0)
+    ir.add_argument("--length", type=lambda x: int(x, 0), default=256)
+    ir.add_argument("--addr-bytes", type=int, choices=(1, 2), default=1)
+    ir.add_argument("--output")
+    iw = ip.add_parser("write", help="program EEPROM from a binary file")
+    iw.add_argument("--addr", type=lambda x: int(x, 0), default=0x50)
+    iw.add_argument("--offset", type=lambda x: int(x, 0), default=0)
+    iw.add_argument("--input", required=True)
+    iw.add_argument("--addr-bytes", type=int, choices=(1, 2), default=1)
+    iw.add_argument("--page-size", type=lambda x: int(x, 0), default=8)
+    return p
+
+
+def _output(data: bytes, path: str | None) -> None:
+    if path:
+        with open(path, "wb") as f:
+            f.write(data)
+        print(f"wrote {len(data)} bytes to {path}", file=sys.stderr)
+    else:
+        _dump(data)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _build_parser().parse_args(argv)
+    _require_root()
+
+    if args.transport == "spi":
+        with SPI(path="/dev/spidev0.0") as spi:
+            flash = NorFlash(spi)
+            print(f"interface: {spi!r}", file=sys.stderr)
+            if args.command == "probe":
+                print(flash.jedec_id())
+                print(f"status: 0x{flash.status():02x}")
+            elif args.command == "read":
+                _output(flash.read(args.offset, args.length), args.output)
+            elif args.command == "erase":
+                if args.chip:
+                    flash.erase_chip()
+                    print("chip erased")
+                else:
+                    flash.erase_sector(args.offset)
+                    print(f"sector at 0x{args.offset:06x} erased")
+            elif args.command == "write":
+                with open(args.input, "rb") as f:
+                    data = f.read()
+                flash.program(args.offset, data)
+                print(f"programmed {len(data)} bytes at 0x{args.offset:06x}")
+
+    elif args.transport == "i2c":
+        with CH341I2C() as i2c:
+            if args.command == "scan":
+                found = i2c.scan(args.first, args.last)
+                print(" ".join(f"0x{a:02x}" for a in found) or "(no devices)")
+            elif args.command == "probe":
+                print("ACK" if i2c.probe(args.addr) else "no device")
+            else:
+                eeprom = Eeprom(
+                    i2c,
+                    args.addr,
+                    addr_bytes=args.addr_bytes,
+                    page_size=getattr(args, "page_size", 8),
+                )
+                if args.command == "read":
+                    _output(eeprom.read(args.offset, args.length), args.output)
+                elif args.command == "write":
+                    with open(args.input, "rb") as f:
+                        data = f.read()
+                    eeprom.write(args.offset, data)
+                    print(f"programmed {len(data)} bytes at 0x{args.offset:06x}")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except KeyboardInterrupt:
+        sys.exit(130)
