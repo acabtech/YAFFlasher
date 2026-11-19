@@ -3,17 +3,18 @@
 **Yet Another Freaking Flasher** — a small, dependency-free Linux utility for
 reading, erasing and programming chips through CH341-based USB adapters:
 
-- **SPI NOR flash** (25-series: W25Q, MX25, gd25, EN25, …) via the kernel
-  `spi-ch341` driver and `/dev/spidev`
+- **SPI NOR flash** (25-series: W25Q, MX25, gd25, EN25, …) directly over USB
+  using the CH341's native SPI stream commands (default), with an optional
+  kernel `spidev` backend
 - **I2C EEPROM** (24-series: 24C02 … 24C512) directly over USB with the
   CH341's native I2C stream commands
 
-No Python packages are required. The I2C path only needs the system
+No Python packages are required. Both paths need only the system
 `libusb-1.0` shared library.
 
-> ⚠️ **Experimental.** Hardware validation is in progress — see
-> [Current status](#current-status). Always read and back up a chip before
-> writing or erasing anything.
+> ⚠️ **Experimental.** Always read and back up a chip before writing or
+> erasing anything. See [Current status](#current-status) for validated
+> hardware.
 
 ---
 
@@ -27,19 +28,19 @@ I2C driver to talk to EEPROMs.
 ## Features
 
 - SPI NOR: JEDEC ID detection, status register, 24-bit reads, page program,
-  4 KiB sector erase, chip erase, optional read-back verify
+  4 KiB sector erase, chip erase, read-back verify
+- Direct-libusb SPI backend with queued transfers (works when the in-kernel
+  `spi-ch341` driver times out); selectable `--backend spidev` fallback
 - I2C EEPROM: bus scan, address probe, random reads, page-aware writes with
   write-cycle delay and optional verify, 1- or 2-byte addressing
 - Clean CLI with hex dumps or raw binary output
-- Offline self-tests for the I2C stream encoder
+- Offline self-tests for both stream encoders and the flash command layer
 - Helper scripts for binding `spidev` and dumping hardware diagnostics
 
 ## Requirements
 
-- Linux with:
-  - `spi-ch341` module (in mainline since ~6.x) for SPI NOR
-  - `spidev` module for userspace SPI
-  - `libusb-1.0.so.0` for I2C EEPROMs
+- Linux with `libusb-1.0.so.0` (used by both the SPI and I2C backends)
+- Optional: `spi-ch341` + `spidev` modules only for `--backend spidev`
 - Python 3.10+
 - Root privileges (or suitable udev/polkit rules) to access the USB device
   and `/dev/spidev*`
@@ -70,17 +71,21 @@ moving a jumper and replugging the adapter.
 ### SPI NOR flash
 
 1. Plug in the programmer with a 25-series chip in the socket.
-2. Bind `spidev` to the CH341 SPI device:
-
-   ```bash
-   pkexec bash scripts/setup_spidev.sh bind
-   ls -l /dev/spidev0.0
-   ```
-
-3. Probe the chip:
+2. Probe the chip (the default USB backend needs no kernel driver):
 
    ```bash
    pkexec python3 -m yafflasher spi probe
+   ```
+
+   If the board's kernel driver is already bound, libusb detaches it
+   automatically while YAFFlasher owns the interface.
+
+3. Only if you specifically want the kernel path, bind `spidev` and pass
+   `--backend spidev`:
+
+   ```bash
+   pkexec bash scripts/setup_spidev.sh bind
+   pkexec python3 -m yafflasher spi --backend spidev probe
    ```
 
 ### I2C EEPROM
@@ -116,6 +121,9 @@ yafflasher spi write --offset 0 --input firmware.bin
 
 # Full chip erase
 yafflasher spi erase --chip
+
+# Use the kernel spidev backend instead of the default direct-USB backend
+yafflasher spi --backend spidev probe
 ```
 
 ### I2C EEPROM
@@ -141,12 +149,13 @@ for larger ones — check the chip datasheet.
 YAFFlasher/
 ├── yafflasher/
 │   ├── __main__.py      CLI (spi / i2c subcommands)
-│   ├── spi.py           spidev wrapper with kernel-correct ioctl encoding
+│   ├── ch341_spi.py     direct CH341 SPI backend (default, libusb)
+│   ├── spi.py           optional spidev wrapper with kernel-correct ioctls
 │   ├── flash.py         24-bit SPI NOR flash operations
 │   ├── ch341_usb.py     dependency-free libusb-1.0 CH341 backend
 │   └── i2c.py           CH341 I2C stream encoder + 24-series EEPROM layer
 ├── scripts/             setup, diagnostics and pkexec wrapper
-├── tests/               offline stream-encoder tests
+├── tests/               offline protocol/command-framing tests
 ├── docs/                hardware notes and protocol reference
 ├── Makefile
 └── pyproject.toml
@@ -154,26 +163,28 @@ YAFFlasher/
 
 ## Current status
 
-The programmer/adapter itself works; **no flash chip was seated in the socket
-during initial diagnostics**, which explains the `0xFF` MISO reads below.
+Validated end-to-end on a **Winbond W25Q80DV** (1 MiB, JEDEC `EF 40 14`)
+soldered to a CH341B board.
 
 | Check | Result |
 | --- | --- |
 | USB enumeration | ✅ `1a86:5512`, product `USB UART-LPT`, bcdDevice 3.04 |
-| `spi-ch341` driver bound | ✅ `spi0` master, `spi0.0` (modalias `spi:spi-ch341a`) |
-| Binding `spidev` to `spi0.0` | ✅ `/dev/spidev0.0` appears |
-| SPI mode/speed ioctls | ✅ mode 0, 100 kHz – 1 MHz accepted |
-| `flashrom -p ch341a_spi` | ✅ programmer initialises, revision 3.0.4 |
-| JEDEC read with no chip seated | ⚠️ `0xFF` (expected with MISO floating) |
-| Kernel `spidev` transfer | ⚠️ `ETIMEDOUT` with no chip seated |
+| `flashrom -p ch341a_spi` | ✅ detects `W25Q80BV/W25Q80DV`, 1024 kB |
+| `yafflasher spi probe` (USB backend) | ✅ `EF 40 14`, status `0x00` |
+| Read-back matches flashrom byte-for-byte | ✅ 256 B and full 1 MiB reads |
+| Sector erase + page program + verify | ✅ SHA-256 match against source image |
+| Kernel `spi-ch341` + `spidev` path | ❌ `ETIMEDOUT` on this board — use the default USB backend |
+| I2C EEPROM on real hardware | ⏳ not yet validated (no EEPROM attached) |
 | Unit tests / CI | ✅ all passing |
 
-Once a Winbond 25-series chip is installed with the board's SPI/I2C jumper in
-the **SPI** position, the expected workflow is:
+The write/read/verify cycle was cross-checked with flashrom: after YAFFlasher
+programmed a 256-byte pattern at `0xff000`, both tools read back the identical
+SHA-256 (`b19ba71f…f95cf9e`). The test sector was then erased to restore its
+original blank state.
 
 ```bash
-sudo flashrom -p ch341a_spi                     # should report e.g. W25Q64.W
-sudo python3 -m yafflasher spi probe            # JEDEC ID + status
+sudo flashrom -p ch341a_spi                     # W25Q80BV/W25Q80DV
+sudo python3 -m yafflasher spi probe            # EF 40 14
 sudo bash examples/backup.sh                    # read + checksum the chip
 sudo bash examples/flash-firmware.sh firmware.bin
 ```

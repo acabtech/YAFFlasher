@@ -91,15 +91,12 @@ u8 word_delay_usecs; u8 pad;
 `yafflasher/spi.py` encodes this explicitly. Using the wrong ioctl gave
 `ENOTTY` ("Inappropriate ioctl for device") before being corrected.
 
-## SPI probe result
+## SPI probe results
 
-**Important:** these observations were made with no flash chip installed in
-the programmer's socket. MISO therefore floats high and every read returns
-`0xFF`. Re-run the checks below after seating the Winbond chip and setting
-the board's SPI/I2C jumper to SPI.
+### Kernel `spidev` backend — does not work on this board
 
-Mode 0, 8 bits, 1 MHz are accepted by the driver. A full-duplex JEDEC ID
-transfer (`9F 00 00 00`) is submitted but never completes:
+Mode 0, 8 bits, 1 MHz are accepted by the driver, but a full-duplex JEDEC ID
+transfer (`9F 00 00 00`) never completes:
 
 ```
 spidev spi0.0: SPI transfer failed: -110
@@ -108,15 +105,50 @@ spi_master spi0: noqueue transfer failed
 ```
 
 Lower clocks (100/200/500 kHz) were also attempted; the process hung in the
-driver and had to be terminated. This points at the in-kernel `spi-ch341`
-implementation rather than userspace framing. Possible next steps:
+driver and had to be terminated. This happens **even with a known-good chip
+seated**, so the fault is in the in-kernel `spi-ch341` implementation, not in
+userspace framing. YAFFlasher therefore defaults to its direct-USB backend;
+`--backend spidev` remains available for other boards.
 
-1. Try `flashrom --programmer ch341a_spi`, which drives the chip over libusb
-   directly and is widely used with these adapters.
-2. Implement the CH341 SPI stream (`0xA8` command) in `ch341_usb.py` as an
-   alternative backend.
-3. Check whether the board actually has a 25-series chip seated and whether
-   its mode jumpers are set for SPI.
+(An earlier round of `0xFF` RDID reads was simply due to no chip being seated;
+MISO floats high in that case.)
+
+### Direct USB backend — verified working
+
+Once a Winbond W25Q80DV was soldered to the board, both flashrom and
+YAFFlasher's `ch341_spi` backend identified it:
+
+```
+flashrom -p ch341a_spi:
+  Found Winbond flash chip "W25Q80BV/W25Q80DV" (1024 kB, SPI) on ch341a_spi.
+
+yafflasher spi probe:
+  JEDEC ef 40 14 (manufacturer=0xef, type=0x40, capacity=0x14, 1 MiB)
+  status: 0x00
+```
+
+Write/read/verify cycle (sector at `0xff000`, 256-byte pattern):
+
+```
+erase   -> ok
+program -> ok
+read    -> SHA-256 b19ba71fffd8ee6e2bc2600c0b44e97dbc60d401e07357d2252dada04f95cf9e
+source  -> SHA-256 b19ba71fffd8ee6e2bc2600c0b44e97dbc60d401e07357d2252dada04f95cf9e
+```
+
+flashrom independently read the same bytes back from the chip with the same
+checksum. The test sector was then erased again to restore its original
+blank (`0xFF`) contents.
+
+### Implementation note: queued IN transfers
+
+The CH341 sends 31 reply bytes for each 32-byte SPI-stream USB packet. Synchronous
+`libusb_bulk_transfer` calls time out on large reads unless IN requests are
+already queued when the device clocks out data. `CH341USB.bulk_transfer()`
+pre-submits async IN transfers (via ctypes, since `libusb_fill_bulk_transfer`
+is header-inline) before submitting the OUT transfer — the same strategy
+flashrom uses. Without this, reads above a few bytes fail with
+`LIBUSB_ERROR_TIMEOUT`.
 
 ## Privileges
 

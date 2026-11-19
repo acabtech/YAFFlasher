@@ -32,7 +32,13 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--version", action="version", version=f"YAFFlasher {__version__}")
     sub = p.add_subparsers(dest="transport", required=True)
 
-    spi = sub.add_parser("spi", help="SPI NOR flash via /dev/spidev0.0")
+    spi = sub.add_parser("spi", help="SPI NOR flash via the CH341")
+    spi.add_argument(
+        "--backend",
+        choices=("usb", "spidev"),
+        default="usb",
+        help="transport: usb (direct libusb, default) or spidev (kernel driver)",
+    )
     sp = spi.add_subparsers(dest="command", required=True)
     sp.add_parser("probe", help="read JEDEC ID and status register")
     r = sp.add_parser("read", help="read flash contents")
@@ -84,7 +90,14 @@ def main(argv: list[str] | None = None) -> int:
     _require_root()
 
     if args.transport == "spi":
-        with SPI(path="/dev/spidev0.0") as spi:
+        if args.backend == "usb":
+            from .ch341_spi import CH341SPI
+
+            spi_factory = CH341SPI
+        else:
+            spi_factory = lambda: SPI(path="/dev/spidev0.0")
+
+        with spi_factory() as spi:
             flash = NorFlash(spi)
             print(f"interface: {spi!r}", file=sys.stderr)
             if args.command == "probe":
