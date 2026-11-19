@@ -126,20 +126,30 @@ class CH341I2C:
     def transfer(self, messages: Sequence[Message]) -> bytes:
         stream, read_len = build_stream(messages)
         self.usb.bulk_out(stream)
-        if read_len:
-            data = self.usb.bulk_in(read_len)
-            if len(data) < read_len:
-                raise I2CError(f"short I2C read: got {len(data)}, expected {read_len}")
-            return data
-        return b""
+        if not read_len:
+            return b""
+        # The CH341 prepends a status byte to read responses (see the
+        # vendor-derived ch341eepromtool / gmarco implementations). Read one
+        # extra byte and strip it, tolerating adapters that omit it.
+        data = self.usb.bulk_in(read_len + 1)
+        payload = data[1:] if len(data) > read_len else data
+        if len(payload) < read_len:
+            raise I2CError(f"short I2C read: got {len(payload)}, expected {read_len}")
+        return payload[:read_len]
 
     def probe(self, addr: int) -> bool:
-        """Return True if a device ACKs its address."""
+        """Return True if a device ACKs its address.
+
+        Uses the short vendor-style probe (`AA 74 80 <addr> 75 00`) and reads
+        the CH341 status byte: bit 7 set means NACK.
+        """
+        stream = bytes((0xAA, 0x74, 0x80, addr << 1, 0x75, 0x00))
         try:
-            self.transfer([(addr, False, b"")])
-            return True
+            self.usb.bulk_out(stream)
+            status = self.usb.bulk_in(1)
         except Exception:
             return False
+        return bool(status) and not (status[0] & 0x80)
 
     def scan(self, first: int = 0x03, last: int = 0x77) -> List[int]:
         return [addr for addr in range(first, last + 1) if self.probe(addr)]

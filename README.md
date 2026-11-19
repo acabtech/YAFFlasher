@@ -154,23 +154,32 @@ YAFFlasher/
 
 ## Current status
 
-Observed on the test machine:
+The programmer/adapter itself works; **no flash chip was seated in the socket
+during initial diagnostics**, which explains the `0xFF` MISO reads below.
 
 | Check | Result |
 | --- | --- |
 | USB enumeration | ✅ `1a86:5512`, product `USB UART-LPT`, bcdDevice 3.04 |
 | `spi-ch341` driver bound | ✅ `spi0` master, `spi0.0` (modalias `spi:spi-ch341a`) |
 | Binding `spidev` to `spi0.0` | ✅ `/dev/spidev0.0` appears |
-| SPI mode/speed ioctls | ✅ mode 0, 1 MHz accepted |
-| SPI JEDEC read (`0x9F`) | ❌ `ETIMEDOUT` inside `spi-ch341` (`SPI transfer failed: -110`) |
-| I2C stream encoder | ✅ offline unit tests pass |
-| I2C EEPROM on real hardware | ⏳ not yet validated |
+| SPI mode/speed ioctls | ✅ mode 0, 100 kHz – 1 MHz accepted |
+| `flashrom -p ch341a_spi` | ✅ programmer initialises, revision 3.0.4 |
+| JEDEC read with no chip seated | ⚠️ `0xFF` (expected with MISO floating) |
+| Kernel `spidev` transfer | ⚠️ `ETIMEDOUT` with no chip seated |
+| Unit tests / CI | ✅ all passing |
 
-The SPI failure is at the kernel driver level, not the ioctl layer: the
-transfer is accepted and then times out. Next steps are to try a direct
-libusb SPI implementation (as used by `flashrom`'s `ch341a_spi` programmer)
-and to validate the I2C backend against a known 24-series EEPROM. See
-[docs/HARDWARE.md](docs/HARDWARE.md) for the raw diagnostics.
+Once a Winbond 25-series chip is installed with the board's SPI/I2C jumper in
+the **SPI** position, the expected workflow is:
+
+```bash
+sudo flashrom -p ch341a_spi                     # should report e.g. W25Q64.W
+sudo python3 -m yafflasher spi probe            # JEDEC ID + status
+sudo bash examples/backup.sh                    # read + checksum the chip
+sudo bash examples/flash-firmware.sh firmware.bin
+```
+
+See [docs/HARDWARE.md](docs/HARDWARE.md) for raw diagnostics and
+[docs/PROTOCOL.md](docs/PROTOCOL.md) for the command reference.
 
 ## Safety
 

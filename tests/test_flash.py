@@ -1,0 +1,53 @@
+"""Offline tests for SPI NOR command framing (no hardware needed)."""
+
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from yafflasher.flash import NorFlash  # noqa: E402
+
+
+class FakeSPI:
+    def __init__(self):
+        self.sent = []
+
+    def xfer(self, tx, delay=0):
+        self.sent.append(bytes(tx))
+        # RDSR -> [dummy, status=0] (not busy); everything else -> 0xFF
+        return b"\x00\x00" if tx[0] == 0x05 else b"\xff" * len(tx)
+
+
+class FlashCommandTests(unittest.TestCase):
+    def setUp(self):
+        self.spi = FakeSPI()
+        self.flash = NorFlash(self.spi)
+
+    def test_jedec_id(self):
+        info = self.flash.jedec_id()
+        self.assertEqual(self.spi.sent[0], bytes.fromhex("9f 00 00 00"))
+        self.assertEqual(info.jedec, b"\xff\xff\xff")
+
+    def test_read(self):
+        self.flash.read(0x123456, 3)
+        self.assertEqual(self.spi.sent[0], bytes.fromhex("03 12 34 56 00 00 00"))
+
+    def test_page_program_does_write_enable(self):
+        self.flash.page_program(0x10, b"\xaa\xbb")
+        self.assertEqual(self.spi.sent[0], bytes.fromhex("06"))
+        self.assertEqual(self.spi.sent[1], bytes.fromhex("02 00 00 10 aa bb"))
+
+    def test_sector_erase_does_write_enable(self):
+        self.flash.erase_sector(0x2000)
+        self.assertEqual(self.spi.sent[0], bytes.fromhex("06"))
+        self.assertEqual(self.spi.sent[1], bytes.fromhex("20 00 20 00"))
+
+    def test_chip_erase(self):
+        self.flash.erase_chip()
+        self.assertEqual(self.spi.sent[0], bytes.fromhex("06"))
+        self.assertEqual(self.spi.sent[1], bytes.fromhex("c7"))
+
+
+if __name__ == "__main__":
+    unittest.main()

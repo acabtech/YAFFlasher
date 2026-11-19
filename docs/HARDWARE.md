@@ -93,6 +93,11 @@ u8 word_delay_usecs; u8 pad;
 
 ## SPI probe result
 
+**Important:** these observations were made with no flash chip installed in
+the programmer's socket. MISO therefore floats high and every read returns
+`0xFF`. Re-run the checks below after seating the Winbond chip and setting
+the board's SPI/I2C jumper to SPI.
+
 Mode 0, 8 bits, 1 MHz are accepted by the driver. A full-duplex JEDEC ID
 transfer (`9F 00 00 00`) is submitted but never completes:
 
