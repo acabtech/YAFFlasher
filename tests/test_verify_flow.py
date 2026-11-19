@@ -172,7 +172,7 @@ class TestCliEndToEnd(unittest.TestCase):
         import yafflasher.__main__ as m
         orig_cls = m.CH341I2C
         fake = FakeI2C()
-        m.CH341I2C = lambda: fake
+        m.CH341I2C = lambda *a, **kw: fake
         try:
             rc = m.main(["i2c", "write", "--addr", "0x50", "--input",
                          self.input_path, "--page-size", "8", "--verify"])

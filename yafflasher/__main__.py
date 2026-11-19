@@ -59,7 +59,15 @@ def _build_parser() -> argparse.ArgumentParser:
                    help="read back after programming and compare (reports SHA-256)")
 
     i2c = sub.add_parser("i2c", help="I2C EEPROM via the CH341 USB interface")
+    i2c.add_argument("--speed", choices=("20k", "100k", "400k", "750k"),
+                     default="100k", help="I2C bus speed (default: 100k)")
     ip = i2c.add_subparsers(dest="command", required=True)
+    x = ip.add_parser("xfer", help="arbitrary I2C write/read/combined transaction")
+    x.add_argument("--addr", type=lambda x: int(x, 0), required=True,
+                   help="7-bit device address (e.g. 0x48)")
+    x.add_argument("--write", help="hex payload to write, colon-free (e.g. 1a2b3c)")
+    x.add_argument("--read", type=int, default=0,
+                   help="number of bytes to read")
     s = ip.add_parser("scan", help="scan I2C addresses")
     s.add_argument("--first", type=lambda x: int(x, 0), default=0x03)
     s.add_argument("--last", type=lambda x: int(x, 0), default=0x77)
@@ -151,8 +159,27 @@ def main(argv: list[str] | None = None) -> int:
                 print(msg)
 
     elif args.transport == "i2c":
-        with CH341I2C() as i2c:
-            if args.command == "scan":
+        from .i2c import SPEEDS
+
+        with CH341I2C(speed=SPEEDS[args.speed]) as i2c:
+            if args.command == "xfer":
+                messages = []
+                if args.write is not None:
+                    try:
+                        payload = bytes.fromhex(args.write)
+                    except ValueError:
+                        sys.exit(f"invalid hex payload for --write: {args.write!r}")
+                    messages.append((args.addr, False, payload))
+                if args.read:
+                    messages.append((args.addr, True, args.read))
+                if not messages:
+                    sys.exit("xfer needs --write and/or --read")
+                data = i2c.transfer(messages)
+                if args.read:
+                    _dump(data)
+                else:
+                    print(f"wrote {len(args.write or '') // 2} bytes to 0x{args.addr:02x}")
+            elif args.command == "scan":
                 found = i2c.scan(args.first, args.last)
                 print(" ".join(f"0x{a:02x}" for a in found) or "(no devices)")
             elif args.command == "probe":

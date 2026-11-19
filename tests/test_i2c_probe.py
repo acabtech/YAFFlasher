@@ -14,6 +14,9 @@ class FakeUSB:
         self.status = status
         self.sent = []
 
+    def set_speed(self, speed):
+        self.speed = speed
+
     def bulk_out(self, data):
         self.sent.append(bytes(data))
         return len(data)

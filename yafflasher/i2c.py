@@ -19,9 +19,21 @@ from .ch341_usb import (
     CMD_I2C_STM_STA,
     CMD_I2C_STM_STO,
     CMD_I2C_STREAM,
+    I2C_100KHZ,
+    I2C_20KHZ,
+    I2C_400KHZ,
+    I2C_750KHZ,
     SEG_SIZE,
     CH341USB,
 )
+
+#: CLI-friendly bus speed names mapped to CH341 speed codes.
+SPEEDS = {
+    "20k": I2C_20KHZ,
+    "100k": I2C_100KHZ,
+    "400k": I2C_400KHZ,
+    "750k": I2C_750KHZ,
+}
 
 Message = Tuple[int, bool, object]  # (7-bit address, is_read, data-or-length)
 
@@ -111,8 +123,13 @@ def build_stream(messages: Sequence[Message]) -> Tuple[bytes, int]:
 
 
 class CH341I2C:
-    def __init__(self, usb: Optional[CH341USB] = None) -> None:
+    def __init__(self, usb: Optional[CH341USB] = None,
+                 speed: int = I2C_100KHZ) -> None:
         self.usb = usb or CH341USB()
+        self.speed = speed
+        # CH341USB already opened with its default speed; re-apply the
+        # requested one so callers sharing a fake USB get it too.
+        self.usb.set_speed(speed)
 
     def close(self) -> None:
         self.usb.close()

@@ -89,17 +89,17 @@ reworking callers.
 
 ### E. General-purpose I2C groundwork (CLI-side)
 
-- [ ] `yafflasher i2c xfer --addr 0x --write HEX --read N`: arbitrary
+- [x] `yafflasher i2c xfer --addr 0x --write HEX --read N`: arbitrary
   write/read/combined transactions via the CH341 stream protocol
-- [ ] `--speed` option (20/100/400/750 kHz) applied at open time
+- [x] `--speed` option (20/100/400/750 kHz) applied at open time
 - [ ] Register helpers: `i2c reg read --addr --reg [--width]` and
   `i2c reg write --addr --reg --val` (8-bit and 16-bit register addresses)
 - [ ] `i2c detect`: i2cdetect-style listing with known-address hints
   (built-in table of common assignments)
 - [ ] Graceful handling of bus errors (NACK, arbitration) with distinct
   exit codes
-- [ ] Unit tests for xfer stream framing (including >32-byte segmented
-  transfers)
+- [x] Unit tests for xfer stream framing (including >32-byte segmented
+  transfers) (tests/test_i2c_xfer.py)
 
 ### F. Packaging, docs & release v0.1.0
 
