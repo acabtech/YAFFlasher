@@ -31,7 +31,8 @@ sysfs:
 
 The same VID:PID is used for the CH341's SPI and I2C personalities. The mode
 is selected by the board hardware, so only one personality is reachable at a
-time.
+time. Support for other CH34x-family chips (CH347 `1a86:55DB`, CH340/CH341
+UART) is planned — see [plans/milestones.md](../plans/milestones.md).
 
 ## Kernel modules available
 

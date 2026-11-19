@@ -1,13 +1,16 @@
 # YAFFlasher
 
-**Yet Another Freaking Flasher** — a small, dependency-free Linux utility for
-reading, erasing and programming chips through CH341-based USB adapters:
+**Yet Another Freaking Flasher** — a small, dependency-free Linux utility
+that doubles as a **chip flasher** and a **general-purpose USB-to-I2C
+interface** through CH341-based USB adapters. Today it covers:
 
 - **SPI NOR flash** (25-series: W25Q, MX25, gd25, EN25, …) directly over USB
   using the CH341's native SPI stream commands (default), with an optional
   kernel `spidev` backend
 - **I2C EEPROM** (24-series: 24C02 … 24C512) directly over USB with the
   CH341's native I2C stream commands
+- planned: general-purpose I2C transactions (sensors, RTCs, PMICs), and
+  CH34x family support — see [Roadmap](#roadmap)
 
 No Python packages are required. Both paths need only the system
 `libusb-1.0` shared library.
@@ -24,6 +27,18 @@ Most CH341 tools are either Windows-only, closed-source, or tied to one
 transfer mode. YAFFlasher keeps both personalities in one place, uses only
 the Python standard library plus `libusb-1.0`, and does not need a kernel
 I2C driver to talk to EEPROMs.
+
+## Roadmap
+
+YAFFlasher is evolving beyond a chip flasher into a general-purpose
+USB-to-I2C interface, with multi-chip CH34x family support (CH347, CH340,
+UART terminal). The plan lives in
+[plans/milestones.md](plans/milestones.md):
+
+- **v0.3.0** — flasher robustness: 4-byte SPI addressing, JEDEC-ID database,
+  EEPROM autodetect, CH34x backend abstraction
+- **v0.4.0** — general-purpose I2C: raw transactions, register helpers,
+  device-class hints, reusable Python library API; CH347/CH340 bring-up
 
 ## Features
 

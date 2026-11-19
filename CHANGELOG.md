@@ -2,6 +2,19 @@
 
 All notable changes to this project are documented here.
 
+## [Unreleased]
+
+### Planned
+
+Roadmap for the next two milestones (see
+[plans/milestones.md](plans/milestones.md)):
+
+- **v0.3.0** — flasher robustness: JEDEC-ID database, 4-byte SPI addressing,
+  EEPROM heuristic autodetect, CH34x transport abstraction
+- **v0.4.0** — general-purpose USB-to-I2C interface (raw transactions,
+  register helpers, device hints, library API), CH347/CH340 bring-up,
+  UART terminal with logging
+
 ## [0.2.0] - 2026-11-19
 
 ### Added
