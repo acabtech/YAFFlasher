@@ -36,23 +36,28 @@ both tools drive the bus through libusb.
 
 Throughput is `1,048,576 bytes / elapsed seconds`, reported in decimal kB/s.
 
-## Results (2026-11-19)
+## Results (2026-11-19, final)
+
+Both tools read back the exact same image after programming. All three
+SHA-256 values matched `1c817837…3008a`.
 
 | Phase | flashrom | YAFFlasher | Notes |
 |---|---|---|---|
-| Write + verify | 30.62 s → **34.2 kB/s** | > 900 s → **< 1.2 kB/s** | YAFFlasher run hit the 900 s timeout |
-| Read | 8.97 s → **116.9 kB/s** | 34.85 s → **30.1 kB/s** | flashrom ~3.9× faster |
-| SHA-256 match | ✅ | ❌ | YAFFlasher write never completed |
+| Chip erase | included in `-w` | 1.31 s | — |
+| Write + verify | 25.43 s → **41.2 kB/s** | 62.62 s → **16.7 kB/s** | flashrom ~2.5× faster |
+| Read | 8.92 s → **117.6 kB/s** | 9.13 s → **114.8 kB/s** | essentially equal |
+| SHA-256 match | ✅ | ✅ | identical read-back images |
+
+The erase throughput for YAFFlasher is not meaningful (800 kB/s) — it is a
+single `CHIP_ERASE` command plus a busy-wait, not a data transfer.
 
 ### Root cause and fix
 
-A fixed 100 ms penalty was applied to every USB call by
-`CH341USB.bulk_transfer()`: its `finally` block always drained the libusb
-event loop for 100 ms, even when no transfer had been cancelled. With 4096
-page programs × 3 USB calls each, this dominated the write.
-
-After limiting the drain to actual cancellations, per-operation latency on
-the same hardware was:
+The original 900 s YAFFlasher timeout was caused by a fixed 100 ms penalty
+applied to every USB call by `CH341USB.bulk_transfer()`: its `finally` block
+always drained the libusb event loop for 100 ms, even when no transfer had
+been cancelled. With 4096 page programs × 3 USB calls each, this dominated
+the write. Limiting the drain to actual cancellations reduced latency:
 
 | Operation | Before | After |
 |---|---|---|
@@ -60,10 +65,9 @@ the same hardware was:
 | Page program (256 B) | 303.57 ms | 2.74 ms |
 | 4 KiB read | 135.89 ms | 35.36 ms |
 
-The full re-run after the fix was invalidated when the flash chip stopped
-responding to JEDEC reads with both flashrom and YAFFlasher. The adapter
-itself remained healthy. The chip needs a physical power cycle before the
-post-fix write/read numbers can be recorded here.
+The remaining write gap is from `NorFlash.wait_ready()`, which polls the
+status register every 10 ms between page programs. flashrom uses a tighter
+delay, so it programs ~2.5× faster. Read speed is now on par.
 
 ## Reproducing
 
