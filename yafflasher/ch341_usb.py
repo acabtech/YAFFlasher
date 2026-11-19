@@ -65,29 +65,33 @@ class _Transfer(ctypes.Structure):
     ]
 
 
-class _XferState(ctypes.Structure):
-    _fields_ = [
-        ("done", ctypes.c_int),
-        ("actual", ctypes.c_int),
-        ("index", ctypes.c_int),
-        ("status", ctypes.c_int),
-    ]
-
-
 class _Timeval(ctypes.Structure):
     _fields_ = [("tv_sec", ctypes.c_long), ("tv_usec", ctypes.c_long)]
 
 
 _CALLBACK = ctypes.CFUNCTYPE(None, ctypes.c_void_p)
 
+# Number of reusable queued IN transfers (mirrors flashrom's USB_IN_TRANSFERS).
+IN_TRANSFERS = 32
+# libusb transfer statuses we care about.
+_XFER_COMPLETED = 0
+_XFER_CANCELLED = 3
+# One packet payload; the CH341 returns 31 bytes per 32-byte USB packet.
+PACKET_PAYLOAD = 31
+
 
 def _transfer_callback(ptr: ctypes.c_void_p) -> None:
+    """Store the result in a plain ctypes int (0=idle, -1=active/error)."""
     transfer = ctypes.cast(ptr, ctypes.POINTER(_Transfer)).contents
-    if transfer.user_data:
-        state = ctypes.cast(transfer.user_data, ctypes.POINTER(_XferState)).contents
-        state.actual = transfer.actual_length
-        state.status = transfer.status
-        state.done = 1
+    if not transfer.user_data:
+        return
+    state = ctypes.cast(transfer.user_data, ctypes.POINTER(ctypes.c_int)).contents
+    if transfer.status == _XFER_CANCELLED:
+        state.value = 0
+    elif transfer.status != _XFER_COMPLETED:
+        state.value = -2  # error
+    else:
+        state.value = transfer.actual_length
 
 
 class _DeviceDescriptor(ctypes.Structure):
@@ -132,9 +136,37 @@ class CH341USB:
             if rc != 0:
                 raise CH341Error(f"claim interface failed: {self._err(rc)}")
             self.set_speed(speed)
+            self._init_transfers()
         except Exception:
             self.close()
             raise
+
+    def _init_transfers(self) -> None:
+        """Allocate a fixed pool of async transfers, as flashrom does.
+
+        A 4 KiB read needs ~133 queued IN transfers. Allocating and freeing
+        those on every call dominated CPU time; a 32-slot ring buffer that
+        writes straight into one reusable byte buffer removes that overhead.
+        """
+        lib = self.lib
+        self._callback = _CALLBACK(_transfer_callback)
+        self._out_state = ctypes.c_int(0)
+        self._out_transfer = lib.libusb_alloc_transfer(0)
+        if not self._out_transfer:
+            raise CH341Error("libusb_alloc_transfer failed (OUT)")
+        self._in_states = [ctypes.c_int(0) for _ in range(IN_TRANSFERS)]
+        self._in_transfers = []
+        for i in range(IN_TRANSFERS):
+            transfer = lib.libusb_alloc_transfer(0)
+            if not transfer:
+                raise CH341Error(f"libusb_alloc_transfer failed (IN {i})")
+            self._in_transfers.append(transfer)
+        self._in_buf = (ctypes.c_uint8 * 8192)()
+        self._fill_transfer(self._out_transfer, EP_OUT, None, 0,
+                            self._out_state, self._callback)
+        for i in range(IN_TRANSFERS):
+            self._fill_transfer(self._in_transfers[i], EP_IN, None, 0,
+                                self._in_states[i], self._callback)
 
     def _bind_prototypes(self) -> None:
         lib = self.lib
@@ -250,7 +282,7 @@ class CH341USB:
         return bytes(buf[: transferred.value])
 
     def _fill_transfer(self, transfer: int, endpoint: int, buf: object,
-                       length: int, state: "_XferState",
+                       length: int, state: "ctypes.c_int",
                        callback: object) -> None:
         """Set up a transfer manually (libusb_fill_bulk_transfer is inline)."""
         t = ctypes.cast(transfer, ctypes.POINTER(_Transfer)).contents
@@ -268,83 +300,120 @@ class CH341USB:
         t.num_iso_packets = 0
 
     def bulk_transfer(self, out_data: Sequence[int], read_len: int) -> bytes:
-        """Queued bulk transfer: submit all IN requests before the OUT request.
+        """Send ``out_data`` and read ``read_len`` bytes using pooled transfers.
 
-        The CH341 must have IN transfers waiting when it clocks out SPI data;
-        otherwise bulk OUT stalls with LIBUSB_ERROR_TIMEOUT on transfers
-        larger than a few bytes (flashrom uses the same approach).
+        Mirrors flashrom's ch341a_spi driver: one reusable OUT transfer, plus a
+        ring of 32 IN transfers that write directly into one reusable buffer.
+        IN transfers are resubmitted as soon as they complete, so a 4 KiB read
+        needs no per-call allocation and only a handful of event-loop cycles.
         """
         lib = self.lib
         out_data = bytes(out_data)
         if read_len <= 0:
             return b""
 
-        callback = _CALLBACK(_transfer_callback)
-        in_transfers = []
-        in_buffers = []
-        states = []
-        for i in range((read_len + 30) // 31):
-            length = min(31, read_len - i * 31)
-            buf = (ctypes.c_uint8 * length)()
-            state = _XferState(index=i)
-            transfer = lib.libusb_alloc_transfer(0)
-            if not transfer:
-                raise CH341Error("libusb_alloc_transfer failed")
-            self._fill_transfer(transfer, EP_IN, buf, length, state, callback)
-            rc = lib.libusb_submit_transfer(transfer)
-            if rc != 0:
-                lib.libusb_free_transfer(transfer)
-                raise CH341Error(f"submit IN transfer failed: {self._err(rc)}")
-            in_transfers.append(transfer)
-            in_buffers.append(buf)
-            states.append(state)
+        if read_len > len(self._in_buf):
+            self._in_buf = (ctypes.c_uint8 * read_len)()
+        buf = self._in_buf
+        states = self._in_states
+        in_transfers = self._in_transfers
+        for state in states:
+            state.value = 0
 
+        # --- submit the OUT transfer ---
         out_buf = (ctypes.c_uint8 * len(out_data)).from_buffer_copy(out_data)
-        out_state = _XferState(index=-1)
-        out_transfer = lib.libusb_alloc_transfer(0)
-        self._fill_transfer(out_transfer, EP_OUT, out_buf, len(out_data),
-                            out_state, callback)
-        rc = lib.libusb_submit_transfer(out_transfer)
+        t = ctypes.cast(self._out_transfer, ctypes.POINTER(_Transfer)).contents
+        t.buffer = ctypes.cast(out_buf, ctypes.c_void_p).value
+        t.length = len(out_data)
+        t.actual_length = 0
+        t.status = 0
+        t.user_data = ctypes.addressof(self._out_state)
+        self._out_state.value = -1  # active
+        rc = lib.libusb_submit_transfer(self._out_transfer)
         if rc != 0:
-            for transfer in in_transfers:
-                lib.libusb_cancel_transfer(transfer)
+            self._out_state.value = -2
             raise CH341Error(f"submit OUT transfer failed: {self._err(rc)}")
 
         tv = _Timeval(1, 0)
+        in_done = 0
+        in_active = 0
+        in_scheduled = 0
+        free_idx = 0
+        in_idx = 0
         try:
-            while not all(s.done for s in states):
-                rc = lib.libusb_handle_events_timeout(self.ctx, ctypes.byref(tv))
+            while in_done < read_len or self._out_state.value == -1:
+                # Keep the ring full of work.
+                while (in_scheduled < read_len
+                       and states[free_idx].value == 0):
+                    todo = min(PACKET_PAYLOAD, read_len - in_scheduled)
+                    transfer = in_transfers[free_idx]
+                    t = ctypes.cast(transfer, ctypes.POINTER(_Transfer)).contents
+                    t.buffer = ctypes.cast(
+                        ctypes.byref(buf, in_scheduled), ctypes.c_void_p
+                    ).value
+                    t.length = todo
+                    t.actual_length = 0
+                    t.status = 0
+                    t.user_data = ctypes.addressof(states[free_idx])
+                    rc = lib.libusb_submit_transfer(transfer)
+                    if rc != 0:
+                        states[free_idx].value = -2
+                        raise CH341Error(
+                            f"submit IN transfer failed: {self._err(rc)}"
+                        )
+                    in_scheduled += todo
+                    in_active += todo
+                    states[free_idx].value = -1  # active
+                    free_idx = (free_idx + 1) % IN_TRANSFERS
+
+                rc = lib.libusb_handle_events_timeout(
+                    self.ctx, ctypes.byref(tv)
+                )
                 if rc < 0:
                     raise CH341Error(f"handle_events failed: {self._err(rc)}")
-            result = bytearray()
-            for buf, state in zip(in_buffers, states):
-                if state.status != 0:  # LIBUSB_TRANSFER_COMPLETED
-                    raise CH341Error(f"IN transfer failed with status {state.status}")
-                result.extend(bytes(buf[: max(0, state.actual)]))
-            if len(result) < read_len:
-                raise CH341Error(f"short queued read: {len(result)}/{read_len}")
-            return bytes(result[:read_len])
+
+                # Reap completed IN transfers and free their slots.
+                while states[in_idx].value not in (0, -1):
+                    count = states[in_idx].value
+                    if count < 0:
+                        raise CH341Error("IN transfer failed")
+                    in_done += count
+                    in_active -= count
+                    states[in_idx].value = 0
+                    in_idx = (in_idx + 1) % IN_TRANSFERS
+
+            if self._out_state.value < 0:
+                raise CH341Error("OUT transfer failed")
+            if in_done < read_len:
+                raise CH341Error(f"short queued read: {in_done}/{read_len}")
+            return bytes(buf[:read_len])
         finally:
             # Only drain the event loop when something was actually cancelled.
-            # Doing this unconditionally costs ~100 ms per call, which made a
-            # 1 MiB write take over 15 minutes.
-            cancelled_states = []
-            if not out_state.done and lib.libusb_cancel_transfer(out_transfer) == 0:
-                cancelled_states.append(out_state)
+            cancelled = []
+            if self._out_state.value == -1:
+                if lib.libusb_cancel_transfer(self._out_transfer) == 0:
+                    cancelled.append(self._out_state)
             for transfer, state in zip(in_transfers, states):
-                if not state.done and lib.libusb_cancel_transfer(transfer) == 0:
-                    cancelled_states.append(state)
-            if cancelled_states:
+                if state.value == -1:
+                    if lib.libusb_cancel_transfer(transfer) == 0:
+                        cancelled.append(state)
+            if cancelled:
                 deadline = time.monotonic() + 1.0
-                while (any(not s.done for s in cancelled_states)
+                while (any(s.value == -1 for s in cancelled)
                        and time.monotonic() < deadline):
                     tv = _Timeval(0, 10000)
-                    lib.libusb_handle_events_timeout(self.ctx, ctypes.byref(tv))
-            lib.libusb_free_transfer(out_transfer)
-            for transfer in in_transfers:
-                lib.libusb_free_transfer(transfer)
+                    lib.libusb_handle_events_timeout(
+                        self.ctx, ctypes.byref(tv)
+                    )
 
     def close(self) -> None:
+        for transfer in getattr(self, "_in_transfers", ()):
+            self.lib.libusb_free_transfer(transfer)
+        self._in_transfers = []
+        out_transfer = getattr(self, "_out_transfer", None)
+        if out_transfer:
+            self.lib.libusb_free_transfer(out_transfer)
+            self._out_transfer = None
         if self.handle is not None:
             self.lib.libusb_release_interface(self.handle, INTERFACE)
             self.lib.libusb_close(self.handle)

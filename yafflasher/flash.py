@@ -80,7 +80,15 @@ class NorFlash:
     def is_busy(self) -> bool:
         return bool(self.status() & STATUS_BUSY)
 
-    def wait_ready(self, timeout: float = 10.0, poll: float = 0.01) -> None:
+    def wait_ready(self, timeout: float = 10.0, poll: float = 0.0001) -> None:
+        """Poll the status register until the busy bit clears.
+
+        A 10 ms poll interval cost ~9 ms per page program on a W25Q80DV
+        (4096 pages = ~37 s of pure sleeping). flashrom uses ~100 us, so we
+        match that. Each status read is itself ~0.15 ms over USB, so the
+        effective interval is ~0.25 ms — tight enough to catch the ~1 ms
+        tail of a page program without hammering the bus.
+        """
         deadline = time.monotonic() + timeout
         while self.is_busy():
             if time.monotonic() > deadline:
