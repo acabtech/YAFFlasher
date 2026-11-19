@@ -42,17 +42,18 @@ reworking callers.
 
 ### B. SPI NOR robustness
 
-- [ ] Static JEDEC-ID database (`yafflasher/chips/spi_nor_ids.py`):
+- [x] Static JEDEC-ID database (`yafflasher/chips/spi_nor_ids.py`):
   manufacturer + capacity decode, human-readable `spi probe` output
 - [ ] 4-byte address mode (opcode 0x18 / enter-exit 4-byte mode, envelope
   commands 0x21/0x3C/0xDC) for chips > 16 MiB
 - [ ] Block erase 32 KiB / 64 KiB CLI options (`erase --block32 --block64`)
-- [ ] Status register 1 read + WIP/WEL bit interpretation in `spi probe`
+- [x] Status register 1 read + WIP/WEL bit interpretation in `spi probe`
 - [ ] Optional status-register write-enable/clear (SRWD block-protection)
   with explicit confirmation prompt
 - [ ] Write/verify flow: `spi write --verify` (read-back + SHA-256 report)
 - [ ] Progress reporting on long read/write/erase operations
-- [ ] Unit tests for 4-byte address framing and JEDEC decode
+- [x] Unit tests for JEDEC decode (`tests/test_spi_nor_ids.py`)
+- [ ] Unit tests for 4-byte address framing
 
 ### C. Transport abstraction (CH34x drop-in architecture)
 

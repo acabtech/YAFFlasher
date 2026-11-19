@@ -7,7 +7,8 @@ import os
 import sys
 
 from . import __version__
-from .flash import NorFlash
+from .chips.spi_nor_ids import SpiNorID
+from .flash import NorFlash, STATUS_BUSY, STATUS_WEL
 from .i2c import CH341I2C, Eeprom
 from .spi import SPI
 
@@ -101,8 +102,14 @@ def main(argv: list[str] | None = None) -> int:
             flash = NorFlash(spi)
             print(f"interface: {spi!r}", file=sys.stderr)
             if args.command == "probe":
-                print(flash.jedec_id())
-                print(f"status: 0x{flash.status():02x}")
+                print(SpiNorID(bytes(flash.jedec_id().jedec)))
+                st = flash.status()
+                bits = []
+                if st & STATUS_BUSY:
+                    bits.append("WIP (busy)")
+                if st & STATUS_WEL:
+                    bits.append("WEL (write enabled)")
+                print(f"status: 0x{st:02x}" + (f" [{', '.join(bits)}]" if bits else " [ready]"))
             elif args.command == "read":
                 _output(flash.read(args.offset, args.length), args.output)
             elif args.command == "erase":
