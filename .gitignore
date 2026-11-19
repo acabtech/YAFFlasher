@@ -20,4 +20,6 @@ venv/
 *.rom
 *.hex
 !tests/fixtures/*
+# Official 1 MiB end-to-end benchmark image (see benchmarks/README.md).
+!benchmarks/test-rom-1m.bin
 logs/

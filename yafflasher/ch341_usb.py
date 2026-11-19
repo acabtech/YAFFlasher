@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import ctypes
 import ctypes.util
+import time
 from typing import Optional, Sequence
 
 VID_CH341 = 0x1A86
@@ -324,12 +325,21 @@ class CH341USB:
                 raise CH341Error(f"short queued read: {len(result)}/{read_len}")
             return bytes(result[:read_len])
         finally:
-            if not out_state.done:
-                lib.libusb_cancel_transfer(out_transfer)
-            for transfer in in_transfers:
-                lib.libusb_cancel_transfer(transfer)
-            tv = _Timeval(0, 100000)
-            lib.libusb_handle_events_timeout(self.ctx, ctypes.byref(tv))
+            # Only drain the event loop when something was actually cancelled.
+            # Doing this unconditionally costs ~100 ms per call, which made a
+            # 1 MiB write take over 15 minutes.
+            cancelled_states = []
+            if not out_state.done and lib.libusb_cancel_transfer(out_transfer) == 0:
+                cancelled_states.append(out_state)
+            for transfer, state in zip(in_transfers, states):
+                if not state.done and lib.libusb_cancel_transfer(transfer) == 0:
+                    cancelled_states.append(state)
+            if cancelled_states:
+                deadline = time.monotonic() + 1.0
+                while (any(not s.done for s in cancelled_states)
+                       and time.monotonic() < deadline):
+                    tv = _Timeval(0, 10000)
+                    lib.libusb_handle_events_timeout(self.ctx, ctypes.byref(tv))
             lib.libusb_free_transfer(out_transfer)
             for transfer in in_transfers:
                 lib.libusb_free_transfer(transfer)
