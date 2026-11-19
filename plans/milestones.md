@@ -50,7 +50,9 @@ reworking callers.
 - [x] Status register 1 read + WIP/WEL bit interpretation in `spi probe`
 - [ ] Optional status-register write-enable/clear (SRWD block-protection)
   with explicit confirmation prompt
-- [ ] Write/verify flow: `spi write --verify` (read-back + SHA-256 report)
+- [x] Write/verify flow: `spi write --verify` (read-back + SHA-256 report;
+  same flag and SHA-256 report on `i2c write`; offline tests with fake
+  transports in tests/test_verify_flow.py)
 - [ ] Progress reporting on long read/write/erase operations
 - [x] Unit tests for JEDEC decode (`tests/test_spi_nor_ids.py`)
 - [ ] Unit tests for 4-byte address framing

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import sys
 
@@ -54,6 +55,8 @@ def _build_parser() -> argparse.ArgumentParser:
     w = sp.add_parser("write", help="program flash from a binary file")
     w.add_argument("--offset", type=lambda x: int(x, 0), default=0)
     w.add_argument("--input", required=True)
+    w.add_argument("--verify", action="store_true",
+                   help="read back after programming and compare (reports SHA-256)")
 
     i2c = sub.add_parser("i2c", help="I2C EEPROM via the CH341 USB interface")
     ip = i2c.add_subparsers(dest="command", required=True)
@@ -74,7 +77,25 @@ def _build_parser() -> argparse.ArgumentParser:
     iw.add_argument("--input", required=True)
     iw.add_argument("--addr-bytes", type=int, choices=(1, 2), default=1)
     iw.add_argument("--page-size", type=lambda x: int(x, 0), default=8)
+    iw.add_argument("--verify", action="store_true",
+                    help="read back after programming and compare (reports SHA-256)")
     return p
+
+
+def _verify_readback(read_fn, offset: int, data: bytes) -> str:
+    """Read back what was programmed, compare, and return the SHA-256 hex digest.
+
+    Raises SystemExit with an actionable message on mismatch.
+    """
+    read_back = read_fn(offset, len(data))
+    digest = hashlib.sha256(read_back).hexdigest()
+    if read_back != bytes(data):
+        sys.exit(
+            f"verify FAILED: read-back does not match programmed data\n"
+            f"  programmed SHA-256: {hashlib.sha256(bytes(data)).hexdigest()}\n"
+            f"  read-back  SHA-256: {digest}"
+        )
+    return digest
 
 
 def _output(data: bytes, path: str | None) -> None:
@@ -123,7 +144,11 @@ def main(argv: list[str] | None = None) -> int:
                 with open(args.input, "rb") as f:
                     data = f.read()
                 flash.program(args.offset, data)
-                print(f"programmed {len(data)} bytes at 0x{args.offset:06x}")
+                msg = f"programmed {len(data)} bytes at 0x{args.offset:06x}"
+                if args.verify:
+                    digest = _verify_readback(flash.read, args.offset, data)
+                    msg += f", verify OK (SHA-256 {digest})"
+                print(msg)
 
     elif args.transport == "i2c":
         with CH341I2C() as i2c:
@@ -144,8 +169,12 @@ def main(argv: list[str] | None = None) -> int:
                 elif args.command == "write":
                     with open(args.input, "rb") as f:
                         data = f.read()
-                    eeprom.write(args.offset, data)
-                    print(f"programmed {len(data)} bytes at 0x{args.offset:06x}")
+                    eeprom.write(args.offset, data, verify=False)
+                    msg = f"programmed {len(data)} bytes at 0x{args.offset:06x}"
+                    if args.verify:
+                        digest = _verify_readback(eeprom.read, args.offset, data)
+                        msg += f", verify OK (SHA-256 {digest})"
+                    print(msg)
     return 0
 
 
