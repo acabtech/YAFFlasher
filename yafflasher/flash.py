@@ -115,6 +115,8 @@ class NorFlash:
     def page_program(self, offset: int, data: bytes) -> None:
         if len(data) > self.page_size:
             raise ValueError("page program exceeds page size")
+        if (offset % self.page_size) + len(data) > self.page_size:
+            raise ValueError("page program crosses page boundary")
         if not data:
             return
         self.write_enable()

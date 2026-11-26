@@ -151,7 +151,7 @@ def main(argv: list[str] | None = None) -> int:
             elif args.command == "write":
                 with open(args.input, "rb") as f:
                     data = f.read()
-                flash.program(args.offset, data)
+                flash.program(args.offset, data, verify=False)
                 msg = f"programmed {len(data)} bytes at 0x{args.offset:06x}"
                 if args.verify:
                     digest = _verify_readback(flash.read, args.offset, data)
