@@ -38,6 +38,14 @@ class FlashCommandTests(unittest.TestCase):
         self.assertEqual(self.spi.sent[0], bytes.fromhex("06"))
         self.assertEqual(self.spi.sent[1], bytes.fromhex("02 00 00 10 aa bb"))
 
+    def test_page_program_rejects_page_boundary_crossing(self):
+        with self.assertRaises(ValueError):
+            self.flash.page_program(0xFE, b"\x01\x02\x03\x04")
+
+    def test_page_program_allows_page_aligned_fill(self):
+        self.flash.page_program(0x100, bytes(256))
+        self.assertEqual(self.spi.sent[1][0], 0x02)
+
     def test_sector_erase_does_write_enable(self):
         self.flash.erase_sector(0x2000)
         self.assertEqual(self.spi.sent[0], bytes.fromhex("06"))

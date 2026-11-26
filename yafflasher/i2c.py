@@ -116,6 +116,9 @@ def build_stream(messages: Sequence[Message]) -> Tuple[bytes, int]:
                 seg_remaining -= take
                 data = data[take:]
 
+    # STO and END each need a payload slot in the current 32-byte segment;
+    # a write/read chunk may have consumed the segment down to its last byte.
+    ensure(2)
     out.append(CMD_I2C_STM_STO)
     seg_remaining -= 1
     out.append(CMD_I2C_STM_END)
@@ -205,6 +208,8 @@ class Eeprom:
     def write_page(self, offset: int, data: bytes) -> None:
         if not data or len(data) > self.page_size:
             raise ValueError("page write out of range")
+        if (offset % self.page_size) + len(data) > self.page_size:
+            raise ValueError("page write crosses page boundary")
         self.i2c.transfer([(self.addr, False, self._address(offset) + bytes(data))])
         #EEPROMs do not ACK during the internal write cycle; wait it out.
         time.sleep(self.write_cycle_ms / 1000.0)
