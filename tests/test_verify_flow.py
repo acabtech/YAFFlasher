@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from yafflasher.__main__ import _build_parser, _verify_readback, main
 from yafflasher.flash import NorFlash
+from yafflasher.i2c import Eeprom
 
 
 class FakeSPI:
@@ -127,6 +128,29 @@ class TestVerifyReadback(unittest.TestCase):
             ["i2c", "write", "--input", "x.bin", "--page-size", "8", "--verify"]
         )
         self.assertTrue(args.verify)
+        args = p.parse_args(
+            ["spi", "--backend", "usb", "erase", "--chip", "--erase-timeout", "600"]
+        )
+        self.assertEqual(args.erase_timeout, 600.0)
+
+
+class TestUnalignedPageWrites(unittest.TestCase):
+    """Regression: an unaligned start offset must not skip bytes at the
+    first page boundary (the loop must advance by the chunk actually
+    consumed, not by a fixed page-size stride)."""
+
+    def test_spi_nor_program_unaligned_offset(self):
+        spi = FakeSPI(contents=b"\xff" * 4096)
+        flash = NorFlash(spi)
+        data = bytes(i % 256 for i in range(300))
+        flash.program(10, data)
+        self.assertEqual(bytes(spi.mem[10:10 + len(data)]), data)
+
+    def test_i2c_eeprom_write_unaligned_offset(self):
+        eeprom = Eeprom(FakeI2C(), addr=0x50, page_size=8)
+        data = bytes(range(16))
+        eeprom.write(1, data)
+        self.assertEqual(bytes(eeprom.i2c.mem[1:1 + len(data)]), data)
 
 
 class TestCliEndToEnd(unittest.TestCase):
