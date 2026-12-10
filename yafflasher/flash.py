@@ -124,11 +124,13 @@ class NorFlash:
         self.wait_ready()
 
     def program(self, offset: int, data: bytes, verify: bool = True) -> None:
-        for pos in range(0, len(data), self.page_size):
+        pos = 0
+        while pos < len(data):
             page_offset = (offset + pos) // self.page_size * self.page_size
             within = (offset + pos) - page_offset
             chunk = data[pos : pos + min(self.page_size - within, len(data) - pos)]
             self.page_program(page_offset + within, chunk)
+            pos += len(chunk)
         if verify and self.read(offset, len(data)) != bytes(data):
             raise IOError("program verify failed")
 
@@ -137,7 +139,13 @@ class NorFlash:
         self.spi.xfer(bytes([CMD["SECTOR_ERASE_4K"]]) + self._addr24(offset))
         self.wait_ready()
 
-    def erase_chip(self) -> None:
+    def erase_chip(self, timeout: float = 300.0) -> None:
+        """Erase the whole chip.
+
+        Full-chip erase legitimately takes far longer than page programs
+        (a W25Q128 typically needs ~25 s, spec max ~200 s), so the busy-wait
+        timeout is much longer than wait_ready's 10 s page-program default.
+        """
         self.write_enable()
         self.spi.xfer(bytes([CMD["CHIP_ERASE"]]))
-        self.wait_ready()
+        self.wait_ready(timeout=timeout)

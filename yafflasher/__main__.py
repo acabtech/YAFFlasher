@@ -51,6 +51,9 @@ def _build_parser() -> argparse.ArgumentParser:
     eg = e.add_mutually_exclusive_group(required=True)
     eg.add_argument("--sector", action="store_true", help="erase 4 KiB sector at --offset")
     eg.add_argument("--chip", action="store_true", help="whole-chip erase")
+    e.add_argument("--erase-timeout", type=float, default=300.0,
+                   help="busy-wait timeout in seconds for --chip erase "
+                        "(large chips can take minutes)")
     e.add_argument("--offset", type=lambda x: int(x, 0), default=0)
     w = sp.add_parser("write", help="program flash from a binary file")
     w.add_argument("--offset", type=lambda x: int(x, 0), default=0)
@@ -143,7 +146,7 @@ def main(argv: list[str] | None = None) -> int:
                 _output(flash.read(args.offset, args.length), args.output)
             elif args.command == "erase":
                 if args.chip:
-                    flash.erase_chip()
+                    flash.erase_chip(timeout=args.erase_timeout)
                     print("chip erased")
                 else:
                     flash.erase_sector(args.offset)

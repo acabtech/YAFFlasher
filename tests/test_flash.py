@@ -56,6 +56,19 @@ class FlashCommandTests(unittest.TestCase):
         self.assertEqual(self.spi.sent[0], bytes.fromhex("06"))
         self.assertEqual(self.spi.sent[1], bytes.fromhex("c7"))
 
+    def test_chip_erase_uses_dedicated_timeout(self):
+        # Full-chip erase needs far longer than the 10 s page-program
+        # default (W25Q128 typical ~25 s, spec max ~200 s).
+        timeouts = []
+        orig_wait = self.flash.wait_ready
+        self.flash.wait_ready = \
+            lambda timeout=10.0, poll=0.0001: timeouts.append(timeout)
+        try:
+            self.flash.erase_chip()
+        finally:
+            self.flash.wait_ready = orig_wait
+        self.assertEqual(timeouts, [300.0])
+
 
 if __name__ == "__main__":
     unittest.main()

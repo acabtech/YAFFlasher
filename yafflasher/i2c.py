@@ -215,10 +215,12 @@ class Eeprom:
         time.sleep(self.write_cycle_ms / 1000.0)
 
     def write(self, offset: int, data: bytes, verify: bool = True) -> None:
-        for pos in range(0, len(data), self.page_size):
+        pos = 0
+        while pos < len(data):
             page_off = offset + pos
             within = page_off % self.page_size
             chunk = data[pos : pos + min(self.page_size - within, len(data) - pos)]
             self.write_page(page_off, chunk)
+            pos += len(chunk)
         if verify and self.read(offset, len(data)) != bytes(data):
             raise I2CError("EEPROM verify failed")
