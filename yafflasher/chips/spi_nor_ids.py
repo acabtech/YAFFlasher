@@ -51,14 +51,22 @@ MANUFACTURERS: dict[int, str] = {
     0xCD: "Fudan (alt)",
 }
 
-# (memory_type, capacity_id) -> chip description, keyed under manufacturer.
+# (manufacturer, memory_type, capacity_id) -> chip description, keyed under
+# manufacturer.
 # Many families use the same memory type across capacities, so the key is
 # the (type, capacity) pair to stay unambiguous.
 _PARTS: dict[Tuple[int, int, int], str] = {}
 
+# Per-part densities for chips whose capacity_id does not follow the
+# standard log2 encoding (0x13..0x3F).
+_PART_SIZES: dict[Tuple[int, int, int], int] = {}
 
-def _add(manu: int, mtype: int, cap: int, name: str) -> None:
+
+def _add(manu: int, mtype: int, cap: int, name: str,
+         size: Optional[int] = None) -> None:
     _PARTS[(manu, mtype, cap)] = name
+    if size is not None:
+        _PART_SIZES[(manu, mtype, cap)] = size
 
 
 # --- Winbond (0xEF) ---------------------------------------------------------
@@ -138,14 +146,16 @@ for mtype, cap, name in (
     _add(0x20, mtype, cap, name)
 
 # --- SST (0xBF) -------------------------------------------------------------
-for cap, name in (
-    (0x13, "SST25VF040"),
-    (0x14, "SST25VF080"),
-    (0x15, "SST25VF016"),
-    (0x16, "SST25VF032"),
-    (0x8C, "SST25VF064C"),
+# SST capacity IDs do not follow the standard log2 encoding (0x13..0x3F),
+# so each part is registered with its real JEDEC capacity ID and density.
+for mtype, cap, name, size in (
+    (0x25, 0x8D, "SST25VF040B", 512 * 1024),
+    (0x25, 0x8E, "SST25VF080B", 1024 * 1024),
+    (0x25, 0x41, "SST25VF016B", 2 * 1024 * 1024),
+    (0x25, 0x4A, "SST25VF032B", 4 * 1024 * 1024),
+    (0x25, 0x4B, "SST25VF064C", 8 * 1024 * 1024),
 ):
-    _add(0xBF, 0x25, cap, name)
+    _add(0xBF, mtype, cap, name, size)
 
 # --- AMIC (0x37) ------------------------------------------------------------
 for cap, name in (
@@ -197,6 +207,11 @@ class SpiNorID:
 
     @property
     def capacity_bytes(self) -> Optional[int]:
+        size = _PART_SIZES.get(
+            (self.manufacturer_id, self.memory_type, self.capacity_id)
+        )
+        if size is not None:
+            return size
         if 0x13 <= self.capacity_id <= 0x3F:
             return 1 << self.capacity_id
         return None
