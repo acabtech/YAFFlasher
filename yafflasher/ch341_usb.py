@@ -81,7 +81,11 @@ PACKET_PAYLOAD = 31
 
 
 def _transfer_callback(ptr: ctypes.c_void_p) -> None:
-    """Store the result in a plain ctypes int (0=idle, -1=active/error)."""
+    """Store the result in a plain ctypes int.
+
+    Encoding: 0=idle, -1=active, -2=error, completed = actual_length + 1
+    (so a zero-length completion, 1, is distinct from the idle sentinel).
+    """
     transfer = ctypes.cast(ptr, ctypes.POINTER(_Transfer)).contents
     if not transfer.user_data:
         return
@@ -91,7 +95,7 @@ def _transfer_callback(ptr: ctypes.c_void_p) -> None:
     elif transfer.status != _XFER_COMPLETED:
         state.value = -2  # error
     else:
-        state.value = transfer.actual_length
+        state.value = transfer.actual_length + 1
 
 
 class _DeviceDescriptor(ctypes.Structure):
@@ -155,6 +159,8 @@ class CH341USB:
         if not self._out_transfer:
             raise CH341Error("libusb_alloc_transfer failed (OUT)")
         self._in_states = [ctypes.c_int(0) for _ in range(IN_TRANSFERS)]
+        # Requested length per IN slot, used to detect short completions.
+        self._in_expected = [0] * IN_TRANSFERS
         self._in_transfers = []
         for i in range(IN_TRANSFERS):
             transfer = lib.libusb_alloc_transfer(0)
@@ -317,8 +323,11 @@ class CH341USB:
         buf = self._in_buf
         states = self._in_states
         in_transfers = self._in_transfers
+        in_expected = self._in_expected
         for state in states:
             state.value = 0
+        for i in range(IN_TRANSFERS):
+            in_expected[i] = 0
 
         # --- submit the OUT transfer ---
         out_buf = (ctypes.c_uint8 * len(out_data)).from_buffer_copy(out_data)
@@ -355,6 +364,7 @@ class CH341USB:
                     t.actual_length = 0
                     t.status = 0
                     t.user_data = ctypes.addressof(states[free_idx])
+                    in_expected[free_idx] = todo
                     rc = lib.libusb_submit_transfer(transfer)
                     if rc != 0:
                         states[free_idx].value = -2
@@ -375,8 +385,18 @@ class CH341USB:
                 # Reap completed IN transfers and free their slots.
                 while states[in_idx].value not in (0, -1):
                     count = states[in_idx].value
-                    if count < 0:
+                    if count == -2:
                         raise CH341Error("IN transfer failed")
+                    count -= 1  # completion encoding: actual_length + 1
+                    if count < in_expected[in_idx]:
+                        # A zero- or short-length completion can never
+                        # satisfy the exit condition (the missing bytes
+                        # will not arrive), so fail instead of spinning
+                        # forever in the event loop.
+                        raise CH341Error(
+                            f"short IN transfer: "
+                            f"{count}/{in_expected[in_idx]}"
+                        )
                     in_done += count
                     in_active -= count
                     states[in_idx].value = 0

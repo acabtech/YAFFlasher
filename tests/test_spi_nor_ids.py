@@ -52,6 +52,16 @@ class TestSpiNorIDs(unittest.TestCase):
         self.assertIn("ef 40 18", s)
         self.assertIn("16 MiB", s)
 
+    def test_sst25vf_parts(self) -> None:
+        # Real SST JEDEC IDs (non-log2 capacity codes); see issue: the
+        # database must not invent uniform capacity IDs.
+        cid = SpiNorID(bytes.fromhex("bf258d"))
+        self.assertEqual(cid.part_name, "SST25VF040B")
+        self.assertEqual(cid.capacity_bytes, 512 * 1024)
+        cid = SpiNorID(bytes.fromhex("bf254b"))
+        self.assertEqual(cid.part_name, "SST25VF064C")
+        self.assertEqual(cid.capacity_bytes, 8 * 1024 * 1024)
+
     def test_non_3byte_raises(self) -> None:
         with self.assertRaises(ValueError):
             SpiNorID(b"\xef\x40")
