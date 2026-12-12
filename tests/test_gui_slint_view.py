@@ -21,6 +21,8 @@ def fake_window() -> SimpleNamespace:
         progress_value=0,
         progress_max=100,
         busy=False,
+        error_text="",
+        show_error=False,
     )
 
 
@@ -67,11 +69,13 @@ class SlintViewTests(unittest.TestCase):
             view.handle(Event(EventKind.LOG, f"line {i}"))
         self.assertEqual(window.log_text.splitlines(), ["line 2", "line 3", "line 4"])
 
-    def test_error_is_prefixed(self):
+    def test_error_is_prefixed_and_shown_as_banner(self):
         window = fake_window()
         view = SlintView(window)
         view.handle(Event(EventKind.ERROR, "no device"))
         self.assertIn("ERROR: no device", window.log_text)
+        self.assertTrue(window.show_error)
+        self.assertEqual(window.error_text, "no device")
 
     def test_scan_and_probe_results_are_logged(self):
         window = fake_window()

@@ -70,6 +70,8 @@ class SlintView:
         if event.kind is EventKind.LOG:
             self.log(event.message)
         elif event.kind is EventKind.ERROR:
+            self.window.error_text = event.message
+            self.window.show_error = True
             self.log(f"ERROR: {event.message}")
         elif event.kind is EventKind.BUSY:
             self.window.busy = True
@@ -121,6 +123,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     window.connect_i2c = connect_i2c
     window.dismiss_onboarding = dismiss_onboarding
     window.open_onboarding = lambda: setattr(window, "show_onboarding", True)
+    window.dismiss_error = lambda: setattr(window, "show_error", False)
 
     def read_spi() -> None:
         try:

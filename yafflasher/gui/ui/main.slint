@@ -75,6 +75,8 @@ export component MainWindow inherits Window {
 
     in-out property <bool> show-onboarding: true;
     in-out property <bool> onboarding-dont-show: false;
+    in-out property <string> error-text: "";
+    in-out property <bool> show-error: false;
 
     callback connect-spi();
     callback probe-spi();
@@ -89,6 +91,7 @@ export component MainWindow inherits Window {
     callback write-i2c();
     callback dismiss-onboarding();
     callback open-onboarding();
+    callback dismiss-error();
 
     VerticalBox {
         // ---- header -------------------------------------------------
@@ -140,6 +143,30 @@ export component MainWindow inherits Window {
                         vertical-alignment: center;
                         overflow: elide;
                     }
+                }
+            }
+        }
+
+        // ---- error banner -------------------------------------------
+        if root.show-error : Rectangle {
+            background: #fee2e2;
+            border-width: 1px;
+            border-color: #fecaca;
+
+            HorizontalBox {
+                padding: 10px;
+                spacing: 10px;
+                Text {
+                    text: root.error-text;
+                    color: #991b1b;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Button {
+                    text: "Dismiss";
+                    clicked => { root.dismiss-error(); }
                 }
             }
         }
