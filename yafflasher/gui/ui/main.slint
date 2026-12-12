@@ -42,8 +42,10 @@ component FieldRow inherits HorizontalBox {
 
 export component MainWindow inherits Window {
     title: "YAFFlasher";
-    width: 980px;
-    height: 760px;
+    preferred-width: 980px;
+    preferred-height: 760px;
+    min-width: 560px;
+    min-height: 420px;
     background: #0b1220;
 
     init => { Palette.color-scheme = ColorScheme.dark; }
@@ -130,7 +132,9 @@ export component MainWindow inherits Window {
                 }
 
                 Rectangle {
-                    width: 190px;
+                    min-width: 120px;
+                    max-width: 190px;
+                    horizontal-stretch: 1;
                     height: 34px;
                     border-radius: 17px;
                     background: root.busy ? #f59e0b : #1e293b;
@@ -174,12 +178,18 @@ export component MainWindow inherits Window {
         }
 
         // ---- body ---------------------------------------------------
-        VerticalBox {
-            padding: 16px;
-            spacing: 12px;
+        body-scroll := ScrollView {
+            vertical-stretch: 1;
+            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
 
-            TabWidget {
-                vertical-stretch: 1;
+            VerticalBox {
+                min-height: body-scroll.visible-height;
+                padding: 16px;
+                spacing: 12px;
+
+                TabWidget {
+                    vertical-stretch: 1;
+                    min-height: 280px;
 
                 Tab {
                     title: "SPI NOR flash";
@@ -422,41 +432,43 @@ export component MainWindow inherits Window {
                 }
             }
 
-            Card {
-                height: 170px;
-                SectionTitle { text: "Activity"; }
-                TextEdit {
-                    text: root.log-text;
-                    read-only: true;
+                Card {
                     vertical-stretch: 1;
-                }
-            }
-
-            HorizontalBox {
-                spacing: 10px;
-                Text {
-                    text: "Progress";
-                    color: #94a3b8;
-                    font-size: 12px;
-                    vertical-alignment: center;
-                }
-                Rectangle {
-                    height: 8px;
-                    border-radius: 4px;
-                    background: #1e293b;
-                    horizontal-stretch: 1;
-
-                    Rectangle {
-                        width: root.progress-max > 0 ? parent.width * root.progress-value / root.progress-max : 0px;
-                        border-radius: 4px;
-                        background: #3b82f6;
+                    min-height: 160px;
+                    SectionTitle { text: "Activity"; }
+                    TextEdit {
+                        text: root.log-text;
+                        read-only: true;
+                        vertical-stretch: 1;
                     }
-                }
-                Text {
-                    text: "\{root.progress-value} / \{root.progress-max}";
-                    color: #94a3b8;
-                    font-size: 12px;
-                    vertical-alignment: center;
+
+                    HorizontalBox {
+                        spacing: 10px;
+                        Text {
+                            text: "Progress";
+                            color: #94a3b8;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                        }
+                        Rectangle {
+                            height: 8px;
+                            border-radius: 4px;
+                            background: #1e293b;
+                            horizontal-stretch: 1;
+
+                            Rectangle {
+                                width: root.progress-max > 0 ? parent.width * root.progress-value / root.progress-max : 0px;
+                                border-radius: 4px;
+                                background: #3b82f6;
+                            }
+                        }
+                        Text {
+                            text: "\{root.progress-value} / \{root.progress-max}";
+                            color: #94a3b8;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                        }
+                    }
                 }
             }
         }
