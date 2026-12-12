@@ -1,10 +1,10 @@
-import { Button, CheckBox, HorizontalBox, LineEdit, ScrollView, TabWidget, TextEdit, VerticalBox } from "std-widgets.slint";
+import { Button, CheckBox, HorizontalBox, LineEdit, Palette, ScrollView, TabWidget, TextEdit, VerticalBox } from "std-widgets.slint";
 
 component Card inherits Rectangle {
-    background: #ffffff;
+    background: #111827;
     border-radius: 12px;
     border-width: 1px;
-    border-color: #e2e8f0;
+    border-color: #334155;
 
     VerticalBox {
         padding: 14px;
@@ -14,13 +14,13 @@ component Card inherits Rectangle {
 }
 
 component SectionTitle inherits Text {
-    color: #0f172a;
+    color: #e2e8f0;
     font-size: 15px;
     font-weight: 700;
 }
 
 component Hint inherits Text {
-    color: #64748b;
+    color: #94a3b8;
     font-size: 12px;
     wrap: word-wrap;
 }
@@ -33,7 +33,7 @@ component FieldRow inherits HorizontalBox {
         width: 190px;
         text: root.label;
         vertical-alignment: center;
-        color: #334155;
+        color: #cbd5e1;
         font-size: 13px;
     }
 
@@ -44,7 +44,9 @@ export component MainWindow inherits Window {
     title: "YAFFlasher";
     width: 980px;
     height: 760px;
-    background: #f1f5f9;
+    background: #0b1220;
+
+    init => { Palette.color-scheme = ColorScheme.dark; }
 
     in-out property <string> status-text: "Disconnected";
     in-out property <string> device-text: "No SPI device probed yet";
@@ -97,7 +99,7 @@ export component MainWindow inherits Window {
         // ---- header -------------------------------------------------
         Rectangle {
             height: 76px;
-            background: #0f172a;
+            background: #0b1220;
 
             HorizontalBox {
                 padding-left: 20px;
@@ -137,7 +139,7 @@ export component MainWindow inherits Window {
 
                     Text {
                         text: root.status-text;
-                        color: #e2e8f0;
+                        color: root.busy ? #451a03 : #e2e8f0;
                         font-size: 12px;
                         horizontal-alignment: center;
                         vertical-alignment: center;
@@ -149,16 +151,16 @@ export component MainWindow inherits Window {
 
         // ---- error banner -------------------------------------------
         if root.show-error : Rectangle {
-            background: #fee2e2;
+            background: #450a0a;
             border-width: 1px;
-            border-color: #fecaca;
+            border-color: #7f1d1d;
 
             HorizontalBox {
                 padding: 10px;
                 spacing: 10px;
                 Text {
                     text: root.error-text;
-                    color: #991b1b;
+                    color: #fecaca;
                     font-size: 13px;
                     wrap: word-wrap;
                     vertical-alignment: center;
@@ -207,7 +209,7 @@ export component MainWindow inherits Window {
                                 }
                                 Text {
                                     text: root.device-text;
-                                    color: #475569;
+                                    color: #cbd5e1;
                                     font-size: 13px;
                                     wrap: word-wrap;
                                 }
@@ -434,25 +436,25 @@ export component MainWindow inherits Window {
                 spacing: 10px;
                 Text {
                     text: "Progress";
-                    color: #475569;
+                    color: #94a3b8;
                     font-size: 12px;
                     vertical-alignment: center;
                 }
                 Rectangle {
                     height: 8px;
                     border-radius: 4px;
-                    background: #e2e8f0;
+                    background: #1e293b;
                     horizontal-stretch: 1;
 
                     Rectangle {
                         width: root.progress-max > 0 ? parent.width * root.progress-value / root.progress-max : 0px;
                         border-radius: 4px;
-                        background: #2563eb;
+                        background: #3b82f6;
                     }
                 }
                 Text {
                     text: "\{root.progress-value} / \{root.progress-max}";
-                    color: #475569;
+                    color: #94a3b8;
                     font-size: 12px;
                     vertical-alignment: center;
                 }
@@ -466,7 +468,7 @@ export component MainWindow inherits Window {
         y: 0;
         width: parent.width;
         height: parent.height;
-        background: #0f172acc;
+        background: #020617cc;
 
         Rectangle {
             x: (parent.width - self.width) / 2;
@@ -474,9 +476,9 @@ export component MainWindow inherits Window {
             width: 560px;
             height: 420px;
             border-radius: 16px;
-            background: #ffffff;
+            background: #111827;
             border-width: 1px;
-            border-color: #e2e8f0;
+            border-color: #334155;
 
             VerticalBox {
                 padding: 26px;
@@ -484,38 +486,38 @@ export component MainWindow inherits Window {
 
                 Text {
                     text: "Welcome to YAFFlasher";
-                    color: #0f172a;
+                    color: #f8fafc;
                     font-size: 24px;
                     font-weight: 700;
                 }
                 Text {
                     text: "A friendly front end for CH341-based SPI NOR and I2C EEPROM flashing.";
-                    color: #475569;
+                    color: #94a3b8;
                     font-size: 14px;
                     wrap: word-wrap;
                 }
 
                 Text {
                     text: "1.  Connect your CH341 adapter in the mode you need (SPI or I2C).";
-                    color: #334155;
+                    color: #cbd5e1;
                     font-size: 13px;
                     wrap: word-wrap;
                 }
                 Text {
                     text: "2.  Probe or scan so YAFFlasher can identify the chip.";
-                    color: #334155;
+                    color: #cbd5e1;
                     font-size: 13px;
                     wrap: word-wrap;
                 }
                 Text {
                     text: "3.  Read a backup before writing or erasing anything.";
-                    color: #334155;
+                    color: #cbd5e1;
                     font-size: 13px;
                     wrap: word-wrap;
                 }
                 Text {
                     text: "4.  Arm destructive actions deliberately, then write or erase with verify enabled.";
-                    color: #334155;
+                    color: #cbd5e1;
                     font-size: 13px;
                     wrap: word-wrap;
                 }
