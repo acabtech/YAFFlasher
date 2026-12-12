@@ -65,6 +65,28 @@ PySide6 : not installed
 textual : not installed
 ```
 
+## Omarchy Menu / app launcher
+
+`scripts/install-desktop-entry.sh` installs a per-user
+`~/.local/share/applications/yafflasher.desktop` pointing at the project's
+`.venv/bin/yafflasher-gui`, so the app shows up in the launcher and in the
+Omarchy Menu under **Apps**.
+
+To pin it explicitly in the Omarchy Menu, add this to
+`~/.config/omarchy/extensions/omarchy-menu.jsonc`:
+
+```jsonc
+"apps.yafflasher": {
+  "icon": "󰍛",
+  "label": "YAFFlasher",
+  "description": "SPI NOR / I2C EEPROM flasher (CH341)",
+  "aliases": ["yafflasher", "flasher"],
+  "action": "/home/sam/projects/YAFFlasher/.venv/bin/yafflasher-gui",
+},
+```
+
+Then run `omarchy menu refresh`.
+
 ## Recommendation
 
 **Least additional dependencies, ranked:**

@@ -96,6 +96,15 @@ probe/read/write, with a first-run onboarding guide (reopenable from Help)
 and a persisted "don't show again" preference. See
 [docs/GUI.md](docs/GUI.md) and [plans/gui-slint.md](plans/gui-slint.md).
 
+To put it in the app launcher (and the Omarchy Menu under Apps):
+
+```bash
+./scripts/install-desktop-entry.sh
+```
+
+That writes `~/.local/share/applications/yafflasher.desktop`; no root is
+needed.
+
 ## Hardware setup
 
 The CH341 reports **VID:PID `1a86:5512`** for both its SPI and I2C

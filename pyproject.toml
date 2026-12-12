@@ -28,7 +28,7 @@ yafflasher = "yafflasher.__main__:main"
 yafflasher-gui = "yafflasher.gui.slint_app:main"
 
 [tool.setuptools]
-packages = ["yafflasher", "yafflasher.chips", "yafflasher.gui"]
+packages = ["yafflasher", "yafflasher.chips", "yafflasher.gui", "yafflasher.gui.ui"]
 
 [tool.setuptools.package-data]
 "yafflasher.gui" = ["ui/*.slint"]

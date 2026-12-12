@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f172a"/>
+      <stop offset="1" stop-color="#1d4ed8"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="26" fill="url(#bg)"/>
+  <!-- chip body -->
+  <rect x="36" y="36" width="56" height="56" rx="8" fill="#e2e8f0"/>
+  <rect x="44" y="44" width="40" height="40" rx="4" fill="#0f172a"/>
+  <!-- pins -->
+  <g stroke="#cbd5e1" stroke-width="6" stroke-linecap="round">
+    <path d="M26 48h10M26 64h10M26 80h10"/>
+    <path d="M92 48h10M92 64h10M92 80h10"/>
+    <path d="M48 26v10M64 26v10M80 26v10"/>
+    <path d="M48 92v10M64 92v10M80 92v10"/>
+  </g>
+  <!-- flash bolt -->
+  <path d="M69 50 53 72h11l-4 16 17-24H66z" fill="#38bdf8"/>
+</svg>

@@ -8,6 +8,9 @@ Nothing is released yet; everything below ships in v0.1.0 (see
 [plans/milestones.md](plans/milestones.md) for the roadmap).
 
 ### Added
+- Desktop launcher support: `scripts/install-desktop-entry.sh` installs a
+  per-user `.desktop` entry (and an Omarchy Menu example) so the GUI appears
+  under Apps
 - Optional **Slint GUI** (`.[gui]` extra, `yafflasher-gui` entry point):
   tabbed SPI/I2C panels, first-run onboarding (persisted preference),
   progress bar, and SPI probe/read/write/erase plus I2C EEPROM

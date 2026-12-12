@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=YAFFlasher
+GenericName=Flash Programmer
+Comment=Read, write and verify SPI NOR flash and I2C EEPROM over CH341
+Exec=@EXEC@
+Path=@PATH@
+Icon=@ICON@
+Terminal=false
+Categories=Utility;
+Keywords=CH341;SPI;I2C;EEPROM;Flash;Firmware;
+StartupNotify=true
