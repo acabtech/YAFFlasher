@@ -142,7 +142,35 @@ def main(argv: Optional[List[str]] = None) -> int:
         if controller.spi_erase_chip():
             view.log("chip erased")
 
+    def write_spi() -> None:
+        if not window.write_armed:
+            view.log("write is not armed")
+            return
+        try:
+            offset = parse_int(window.spi_offset)
+        except ValueError as exc:
+            view.log(f"invalid offset: {exc}")
+            return
+        path = window.spi_input.strip()
+        if not path:
+            view.log("no input file selected")
+            return
+        try:
+            data = Path(path).read_bytes()
+        except OSError as exc:
+            view.log(f"cannot read {path}: {exc}")
+            return
+        result = controller.spi_write(offset, data, verify=window.spi_verify)
+        if result is not None:
+            message = (
+                f"programmed {result.length} bytes at 0x{result.offset:06x}"
+            )
+            if result.sha256:
+                message += f", verify OK (SHA-256 {result.sha256})"
+            view.log(message)
+
     window.read_spi = read_spi
+    window.write_spi = write_spi
     window.erase_spi_sector = erase_sector
     window.erase_spi_chip = erase_chip
 

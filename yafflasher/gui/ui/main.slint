@@ -14,11 +14,15 @@ export component MainWindow inherits Window {
     in-out property <string> spi-offset: "0";
     in-out property <string> spi-length: "256";
     in-out property <string> spi-output: "";
+    in-out property <string> spi-input: "";
+    in-out property <bool> spi-verify: true;
     in-out property <bool> erase-armed: false;
+    in-out property <bool> write-armed: false;
 
     callback connect-spi();
     callback probe-spi();
     callback read-spi();
+    callback write-spi();
     callback erase-spi-sector();
     callback erase-spi-chip();
     callback connect-i2c();
@@ -77,6 +81,35 @@ export component MainWindow inherits Window {
             LineEdit {
                 text: root.spi-output;
                 edited => { root.spi-output = self.text; }
+            }
+        }
+
+        HorizontalBox {
+            spacing: 4px;
+            Text { text: "Input file"; width: 180px; vertical-alignment: center; }
+            LineEdit {
+                text: root.spi-input;
+                edited => { root.spi-input = self.text; }
+            }
+        }
+
+        HorizontalBox {
+            spacing: 6px;
+
+            CheckBox {
+                text: "Verify after write";
+                checked: root.spi-verify;
+                toggled => { root.spi-verify = self.checked; }
+            }
+            CheckBox {
+                text: "Arm write";
+                checked: root.write-armed;
+                toggled => { root.write-armed = self.checked; }
+            }
+            Button {
+                text: "Write";
+                enabled: !root.busy && root.write-armed;
+                clicked => { root.write-spi(); }
             }
         }
 

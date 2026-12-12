@@ -27,6 +27,16 @@ class ControllerTests(unittest.TestCase):
         self.assertIn(EventKind.IDLE, kinds)
         ctl.close()
 
+    def test_spi_write_emits_result(self):
+        events = []
+        ctl = FlasherController(on_event=events.append, spi_factory=FakeSPI)
+        self.assertTrue(ctl.connect_spi())
+        result = ctl.spi_write(0, b"abc", verify=True)
+        self.assertIsNotNone(result)
+        self.assertTrue(result.verified)
+        self.assertIn(EventKind.WRITE_DONE, [e.kind for e in events])
+        ctl.close()
+
     def test_i2c_scan_emits_addresses(self):
         events = []
         ctl = FlasherController(on_event=events.append, i2c_factory=FakeI2C)
