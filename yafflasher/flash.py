@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from typing import Optional
+from typing import Callable, Optional
 
 from .spi import SPI
 
@@ -95,7 +95,9 @@ class NorFlash:
                 raise TimeoutError("flash did not leave busy state")
             time.sleep(poll)
 
-    def read(self, offset: int, length: int) -> bytes:
+    def read(self, offset: int, length: int,
+             progress: Optional[Callable[[int, int], None]] = None) -> bytes:
+        total, done = length, 0
         chunks = []
         while length:
             chunk = min(length, 4096)
@@ -104,6 +106,9 @@ class NorFlash:
             )
             offset += chunk
             length -= chunk
+            done += chunk
+            if progress is not None:
+                progress(done, total)
         return b"".join(chunks)
 
     def write_enable(self) -> None:
@@ -123,14 +128,17 @@ class NorFlash:
         self.spi.xfer(bytes([CMD["PAGE_PROGRAM"]]) + self._addr24(offset) + bytes(data))
         self.wait_ready()
 
-    def program(self, offset: int, data: bytes, verify: bool = True) -> None:
-        pos = 0
+    def program(self, offset: int, data: bytes, verify: bool = True,
+                progress: Optional[Callable[[int, int], None]] = None) -> None:
+        total, pos = len(data), 0
         while pos < len(data):
             page_offset = (offset + pos) // self.page_size * self.page_size
             within = (offset + pos) - page_offset
             chunk = data[pos : pos + min(self.page_size - within, len(data) - pos)]
             self.page_program(page_offset + within, chunk)
             pos += len(chunk)
+            if progress is not None:
+                progress(pos, total)
         if verify and self.read(offset, len(data)) != bytes(data):
             raise IOError("program verify failed")
 

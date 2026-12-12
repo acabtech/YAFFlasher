@@ -10,7 +10,7 @@ with NACK.
 from __future__ import annotations
 
 import time
-from typing import List, Optional, Sequence, Tuple
+from typing import Callable, List, Optional, Sequence, Tuple
 
 from .ch341_usb import (
     CMD_I2C_STM_END,
@@ -191,7 +191,9 @@ class Eeprom:
             raise ValueError("negative offset")
         return offset.to_bytes(self.addr_bytes, "big")
 
-    def read(self, offset: int, length: int) -> bytes:
+    def read(self, offset: int, length: int,
+             progress: Optional[Callable[[int, int], None]] = None) -> bytes:
+        total, done = length, 0
         chunks = []
         while length:
             chunk = min(length, 32)
@@ -203,6 +205,9 @@ class Eeprom:
             )
             offset += chunk
             length -= chunk
+            done += chunk
+            if progress is not None:
+                progress(done, total)
         return b"".join(chunks)
 
     def write_page(self, offset: int, data: bytes) -> None:
@@ -214,13 +219,16 @@ class Eeprom:
         #EEPROMs do not ACK during the internal write cycle; wait it out.
         time.sleep(self.write_cycle_ms / 1000.0)
 
-    def write(self, offset: int, data: bytes, verify: bool = True) -> None:
-        pos = 0
+    def write(self, offset: int, data: bytes, verify: bool = True,
+              progress: Optional[Callable[[int, int], None]] = None) -> None:
+        total, pos = len(data), 0
         while pos < len(data):
             page_off = offset + pos
             within = page_off % self.page_size
             chunk = data[pos : pos + min(self.page_size - within, len(data) - pos)]
             self.write_page(page_off, chunk)
             pos += len(chunk)
+            if progress is not None:
+                progress(pos, total)
         if verify and self.read(offset, len(data)) != bytes(data):
             raise I2CError("EEPROM verify failed")

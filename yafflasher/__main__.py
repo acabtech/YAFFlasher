@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import os
 import sys
+from typing import Callable
 
 from . import __version__
-from .chips.spi_nor_ids import SpiNorID
-from .flash import NorFlash, STATUS_BUSY, STATUS_WEL
-from .i2c import CH341I2C, Eeprom
-from .spi import SPI
+from .i2c import CH341I2C, SPEEDS
+from .operations import (
+    I2cService,
+    SpiService,
+    VerifyError,
+    verify_readback,
+)
 
 
 def _require_root() -> None:
@@ -93,20 +96,16 @@ def _build_parser() -> argparse.ArgumentParser:
     return p
 
 
-def _verify_readback(read_fn, offset: int, data: bytes) -> str:
-    """Read back what was programmed, compare, and return the SHA-256 hex digest.
+def _verify_readback(read_fn: Callable[[int, int], bytes], offset: int,
+                     data: bytes) -> str:
+    """Read back what was programmed, compare, and return the SHA-256 digest.
 
     Raises SystemExit with an actionable message on mismatch.
     """
-    read_back = read_fn(offset, len(data))
-    digest = hashlib.sha256(read_back).hexdigest()
-    if read_back != bytes(data):
-        sys.exit(
-            f"verify FAILED: read-back does not match programmed data\n"
-            f"  programmed SHA-256: {hashlib.sha256(bytes(data)).hexdigest()}\n"
-            f"  read-back  SHA-256: {digest}"
-        )
-    return digest
+    try:
+        return verify_readback(read_fn, offset, data)
+    except VerifyError as exc:
+        sys.exit(f"verify FAILED: {exc}")
 
 
 def _output(data: bytes, path: str | None) -> None:
@@ -123,88 +122,73 @@ def main(argv: list[str] | None = None) -> int:
     _require_root()
 
     if args.transport == "spi":
-        if args.backend == "usb":
-            from .ch341_spi import CH341SPI
-
-            spi_factory = CH341SPI
-        else:
-            spi_factory = lambda: SPI(path="/dev/spidev0.0")
-
-        with spi_factory() as spi:
-            flash = NorFlash(spi)
-            print(f"interface: {spi!r}", file=sys.stderr)
+        with SpiService(backend=args.backend) as spi:
+            print(f"interface: {spi.spi!r}", file=sys.stderr)
             if args.command == "probe":
-                print(SpiNorID(bytes(flash.jedec_id().jedec)))
-                st = flash.status()
-                bits = []
-                if st & STATUS_BUSY:
-                    bits.append("WIP (busy)")
-                if st & STATUS_WEL:
-                    bits.append("WEL (write enabled)")
-                print(f"status: 0x{st:02x}" + (f" [{', '.join(bits)}]" if bits else " [ready]"))
+                result = spi.probe()
+                print(result.chip)
+                print(result.status_text)
             elif args.command == "read":
-                _output(flash.read(args.offset, args.length), args.output)
+                _output(spi.read(args.offset, args.length), args.output)
             elif args.command == "erase":
                 if args.chip:
-                    flash.erase_chip(timeout=args.erase_timeout)
+                    spi.erase_chip(timeout=args.erase_timeout)
                     print("chip erased")
                 else:
-                    flash.erase_sector(args.offset)
+                    spi.erase_sector(args.offset)
                     print(f"sector at 0x{args.offset:06x} erased")
             elif args.command == "write":
                 with open(args.input, "rb") as f:
                     data = f.read()
-                flash.program(args.offset, data, verify=False)
-                msg = f"programmed {len(data)} bytes at 0x{args.offset:06x}"
-                if args.verify:
-                    digest = _verify_readback(flash.read, args.offset, data)
-                    msg += f", verify OK (SHA-256 {digest})"
+                result = spi.write(args.offset, data, verify=args.verify)
+                msg = f"programmed {result.length} bytes at 0x{result.offset:06x}"
+                if result.sha256:
+                    msg += f", verify OK (SHA-256 {result.sha256})"
                 print(msg)
 
     elif args.transport == "i2c":
-        from .i2c import SPEEDS
-
-        with CH341I2C(speed=SPEEDS[args.speed]) as i2c:
+        with I2cService(
+            speed=args.speed,
+            i2c_factory=lambda: CH341I2C(speed=SPEEDS[args.speed]),
+        ) as i2c:
             if args.command == "xfer":
-                messages = []
+                payload = None
                 if args.write is not None:
                     try:
                         payload = bytes.fromhex(args.write)
                     except ValueError:
                         sys.exit(f"invalid hex payload for --write: {args.write!r}")
-                    messages.append((args.addr, False, payload))
-                if args.read:
-                    messages.append((args.addr, True, args.read))
-                if not messages:
+                if payload is None and not args.read:
                     sys.exit("xfer needs --write and/or --read")
-                data = i2c.transfer(messages)
+                data = i2c.xfer(args.addr, write=payload, read=args.read)
                 if args.read:
                     _dump(data)
                 else:
-                    print(f"wrote {len(args.write or '') // 2} bytes to 0x{args.addr:02x}")
+                    print(f"wrote {len(payload or b'')} bytes to 0x{args.addr:02x}")
             elif args.command == "scan":
                 found = i2c.scan(args.first, args.last)
                 print(" ".join(f"0x{a:02x}" for a in found) or "(no devices)")
             elif args.command == "probe":
                 print("ACK" if i2c.probe(args.addr) else "no device")
-            else:
-                eeprom = Eeprom(
-                    i2c,
-                    args.addr,
-                    addr_bytes=args.addr_bytes,
-                    page_size=getattr(args, "page_size", 8),
+            elif args.command == "read":
+                _output(
+                    i2c.read(args.addr, args.offset, args.length,
+                             addr_bytes=args.addr_bytes),
+                    args.output,
                 )
-                if args.command == "read":
-                    _output(eeprom.read(args.offset, args.length), args.output)
-                elif args.command == "write":
-                    with open(args.input, "rb") as f:
-                        data = f.read()
-                    eeprom.write(args.offset, data, verify=False)
-                    msg = f"programmed {len(data)} bytes at 0x{args.offset:06x}"
-                    if args.verify:
-                        digest = _verify_readback(eeprom.read, args.offset, data)
-                        msg += f", verify OK (SHA-256 {digest})"
-                    print(msg)
+            elif args.command == "write":
+                with open(args.input, "rb") as f:
+                    data = f.read()
+                result = i2c.write(
+                    args.addr, args.offset, data,
+                    addr_bytes=args.addr_bytes,
+                    page_size=args.page_size,
+                    verify=args.verify,
+                )
+                msg = f"programmed {result.length} bytes at 0x{result.offset:06x}"
+                if result.sha256:
+                    msg += f", verify OK (SHA-256 {result.sha256})"
+                print(msg)
     return 0
 
 
