@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from .controller import Event, EventKind, FlasherController
+from .settings import onboarding_enabled, set_onboarding_enabled
 
 UI_PATH = Path(__file__).resolve().parent / "ui" / "main.slint"
 
@@ -80,6 +81,11 @@ class SlintView:
             self.window.progress_value = event.done
             self.window.progress_max = max(event.total, 1)
         elif event.kind is EventKind.SPI_PROBED:
+            payload = event.payload
+            status = getattr(payload, "status_text", "")
+            self.window.device_text = (
+                f"{event.message} · {status}" if status else event.message
+            )
             self.log(event.message)
         elif event.kind is EventKind.I2C_SCANNED:
             self.log(f"I2C scan: {event.message}")
@@ -97,10 +103,24 @@ def main(argv: Optional[List[str]] = None) -> int:
     view = SlintView(window)
     controller = FlasherController(on_event=view.handle)
 
-    window.connect_spi = lambda: controller.connect_spi()
     window.probe_spi = lambda: controller.spi_probe()
-    window.connect_i2c = lambda: controller.connect_i2c()
     window.scan_i2c = lambda: controller.i2c_scan()
+
+    def connect_spi() -> None:
+        window.spi_connected = controller.connect_spi()
+
+    def connect_i2c() -> None:
+        window.i2c_connected = controller.connect_i2c()
+
+    def dismiss_onboarding() -> None:
+        window.show_onboarding = False
+        if window.onboarding_dont_show:
+            set_onboarding_enabled(False)
+
+    window.connect_spi = connect_spi
+    window.connect_i2c = connect_i2c
+    window.dismiss_onboarding = dismiss_onboarding
+    window.open_onboarding = lambda: setattr(window, "show_onboarding", True)
 
     def read_spi() -> None:
         try:
@@ -252,6 +272,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     window.write_i2c = write_i2c
 
     view.log("YAFFlasher GUI ready")
+    window.show_onboarding = onboarding_enabled()
     try:
         window.run()
     finally:

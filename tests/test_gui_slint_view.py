@@ -16,6 +16,7 @@ from yafflasher.gui.slint_app import SlintView, hex_dump, parse_int  # noqa: E40
 def fake_window() -> SimpleNamespace:
     return SimpleNamespace(
         status_text="",
+        device_text="",
         log_text="",
         progress_value=0,
         progress_max=100,
@@ -75,9 +76,11 @@ class SlintViewTests(unittest.TestCase):
     def test_scan_and_probe_results_are_logged(self):
         window = fake_window()
         view = SlintView(window)
-        view.handle(Event(EventKind.SPI_PROBED, "chip: W25Q80"))
+        payload = SimpleNamespace(status_text="status: 0x00 [ready]")
+        view.handle(Event(EventKind.SPI_PROBED, "chip: W25Q80", payload=payload))
         view.handle(Event(EventKind.I2C_SCANNED, "0x50 0x51"))
         self.assertIn("chip: W25Q80", window.log_text)
+        self.assertIn("status: 0x00 [ready]", window.device_text)
         self.assertIn("I2C scan: 0x50 0x51", window.log_text)
 
 

@@ -1,15 +1,59 @@
-import { Button, CheckBox, HorizontalBox, LineEdit, TextEdit, VerticalBox } from "std-widgets.slint";
+import { Button, CheckBox, HorizontalBox, LineEdit, ScrollView, TabWidget, TextEdit, VerticalBox } from "std-widgets.slint";
+
+component Card inherits Rectangle {
+    background: #ffffff;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: #e2e8f0;
+
+    VerticalBox {
+        padding: 14px;
+        spacing: 10px;
+        @children
+    }
+}
+
+component SectionTitle inherits Text {
+    color: #0f172a;
+    font-size: 15px;
+    font-weight: 700;
+}
+
+component Hint inherits Text {
+    color: #64748b;
+    font-size: 12px;
+    wrap: word-wrap;
+}
+
+component FieldRow inherits HorizontalBox {
+    in property <string> label: "";
+    spacing: 10px;
+
+    Text {
+        width: 190px;
+        text: root.label;
+        vertical-alignment: center;
+        color: #334155;
+        font-size: 13px;
+    }
+
+    @children
+}
 
 export component MainWindow inherits Window {
     title: "YAFFlasher";
-    width: 880px;
-    height: 640px;
+    width: 980px;
+    height: 760px;
+    background: #f1f5f9;
 
     in-out property <string> status-text: "Disconnected";
+    in-out property <string> device-text: "No SPI device probed yet";
     in-out property <string> log-text: "";
     in-out property <int> progress-value: 0;
     in-out property <int> progress-max: 100;
     in-out property <bool> busy: false;
+    in-out property <bool> spi-connected: false;
+    in-out property <bool> i2c-connected: false;
 
     in-out property <string> spi-offset: "0";
     in-out property <string> spi-length: "256";
@@ -29,6 +73,9 @@ export component MainWindow inherits Window {
     in-out property <bool> i2c-verify: true;
     in-out property <bool> i2c-write-armed: false;
 
+    in-out property <bool> show-onboarding: true;
+    in-out property <bool> onboarding-dont-show: false;
+
     callback connect-spi();
     callback probe-spi();
     callback read-spi();
@@ -40,222 +87,433 @@ export component MainWindow inherits Window {
     callback probe-i2c();
     callback read-i2c();
     callback write-i2c();
+    callback dismiss-onboarding();
+    callback open-onboarding();
 
     VerticalBox {
-        padding: 8px;
-        spacing: 8px;
+        // ---- header -------------------------------------------------
+        Rectangle {
+            height: 76px;
+            background: #0f172a;
 
-        HorizontalBox {
-            spacing: 6px;
+            HorizontalBox {
+                padding-left: 20px;
+                padding-right: 20px;
+                spacing: 14px;
 
-            Button {
-                text: "Connect SPI";
-                enabled: !root.busy;
-                clicked => { root.connect-spi(); }
-            }
-            Button {
-                text: "Probe";
-                enabled: !root.busy;
-                clicked => { root.probe-spi(); }
-            }
-            Button {
-                text: "Connect I2C";
-                enabled: !root.busy;
-                clicked => { root.connect-i2c(); }
-            }
-            Button {
-                text: "Scan I2C";
-                enabled: !root.busy;
-                clicked => { root.scan-i2c(); }
+                VerticalBox {
+                    alignment: center;
+                    spacing: 2px;
+                    Text {
+                        text: "YAFFlasher";
+                        color: #ffffff;
+                        font-size: 23px;
+                        font-weight: 700;
+                    }
+                    Text {
+                        text: "CH341 SPI NOR / I2C EEPROM workstation";
+                        color: #94a3b8;
+                        font-size: 12px;
+                    }
+                }
+
+                Rectangle { horizontal-stretch: 1; background: transparent; }
+
+                Button {
+                    text: "Help";
+                    clicked => { root.open-onboarding(); }
+                }
+
+                Rectangle {
+                    width: 190px;
+                    height: 34px;
+                    border-radius: 17px;
+                    background: root.busy ? #f59e0b : #1e293b;
+                    border-width: 1px;
+                    border-color: root.busy ? #fbbf24 : #334155;
+
+                    Text {
+                        text: root.status-text;
+                        color: #e2e8f0;
+                        font-size: 12px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
             }
         }
 
-        HorizontalBox {
-            spacing: 4px;
-            Text { text: "Offset"; width: 180px; vertical-alignment: center; }
-            LineEdit {
-                text: root.spi-offset;
-                edited => { root.spi-offset = self.text; }
+        // ---- body ---------------------------------------------------
+        VerticalBox {
+            padding: 16px;
+            spacing: 12px;
+
+            TabWidget {
+                vertical-stretch: 1;
+
+                Tab {
+                    title: "SPI NOR flash";
+
+                    ScrollView {
+                        VerticalBox {
+                            padding: 10px;
+                            spacing: 10px;
+
+                            Card {
+                                SectionTitle { text: "Device"; }
+                                Hint {
+                                    text: "Connect the CH341 adapter in SPI mode, then probe to identify the chip before reading or writing.";
+                                }
+                                HorizontalBox {
+                                    spacing: 8px;
+                                    Button {
+                                        text: root.spi-connected ? "Reconnect SPI" : "Connect SPI";
+                                        enabled: !root.busy;
+                                        clicked => { root.connect-spi(); }
+                                    }
+                                    Button {
+                                        text: "Probe chip";
+                                        enabled: !root.busy && root.spi-connected;
+                                        clicked => { root.probe-spi(); }
+                                    }
+                                }
+                                Text {
+                                    text: root.device-text;
+                                    color: #475569;
+                                    font-size: 13px;
+                                    wrap: word-wrap;
+                                }
+                            }
+
+                            Card {
+                                SectionTitle { text: "Read"; }
+                                FieldRow {
+                                    label: "Offset";
+                                    LineEdit {
+                                        text: root.spi-offset;
+                                        edited => { root.spi-offset = self.text; }
+                                    }
+                                }
+                                FieldRow {
+                                    label: "Length";
+                                    LineEdit {
+                                        text: root.spi-length;
+                                        edited => { root.spi-length = self.text; }
+                                    }
+                                }
+                                FieldRow {
+                                    label: "Output file (blank = hex)";
+                                    LineEdit {
+                                        text: root.spi-output;
+                                        edited => { root.spi-output = self.text; }
+                                    }
+                                }
+                                Button {
+                                    text: "Read flash";
+                                    enabled: !root.busy && root.spi-connected;
+                                    clicked => { root.read-spi(); }
+                                }
+                            }
+
+                            Card {
+                                SectionTitle { text: "Write"; }
+                                Hint {
+                                    text: "Always read a backup first. Write is disabled until you arm it explicitly.";
+                                }
+                                FieldRow {
+                                    label: "Input file";
+                                    LineEdit {
+                                        text: root.spi-input;
+                                        edited => { root.spi-input = self.text; }
+                                    }
+                                }
+                                HorizontalBox {
+                                    spacing: 10px;
+                                    CheckBox {
+                                        text: "Verify after write";
+                                        checked: root.spi-verify;
+                                        toggled => { root.spi-verify = self.checked; }
+                                    }
+                                    CheckBox {
+                                        text: "Arm write";
+                                        checked: root.write-armed;
+                                        toggled => { root.write-armed = self.checked; }
+                                    }
+                                    Button {
+                                        text: "Write flash";
+                                        enabled: !root.busy && root.spi-connected && root.write-armed;
+                                        clicked => { root.write-spi(); }
+                                    }
+                                }
+                            }
+
+                            Card {
+                                SectionTitle { text: "Erase"; }
+                                Hint {
+                                    text: "Erase is destructive. Arm it, then choose a 4 KiB sector at the offset above or the whole chip.";
+                                }
+                                HorizontalBox {
+                                    spacing: 10px;
+                                    CheckBox {
+                                        text: "Arm erase";
+                                        checked: root.erase-armed;
+                                        toggled => { root.erase-armed = self.checked; }
+                                    }
+                                    Button {
+                                        text: "Erase sector";
+                                        enabled: !root.busy && root.spi-connected && root.erase-armed;
+                                        clicked => { root.erase-spi-sector(); }
+                                    }
+                                    Button {
+                                        text: "Erase chip";
+                                        enabled: !root.busy && root.spi-connected && root.erase-armed;
+                                        clicked => { root.erase-spi-chip(); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Tab {
+                    title: "I2C EEPROM";
+
+                    ScrollView {
+                        VerticalBox {
+                            padding: 10px;
+                            spacing: 10px;
+
+                            Card {
+                                SectionTitle { text: "Bus"; }
+                                Hint {
+                                    text: "Connect in I2C mode, then scan the bus or probe a single address.";
+                                }
+                                HorizontalBox {
+                                    spacing: 8px;
+                                    Button {
+                                        text: root.i2c-connected ? "Reconnect I2C" : "Connect I2C";
+                                        enabled: !root.busy;
+                                        clicked => { root.connect-i2c(); }
+                                    }
+                                    Button {
+                                        text: "Scan bus";
+                                        enabled: !root.busy && root.i2c-connected;
+                                        clicked => { root.scan-i2c(); }
+                                    }
+                                    Button {
+                                        text: "Probe address";
+                                        enabled: !root.busy && root.i2c-connected;
+                                        clicked => { root.probe-i2c(); }
+                                    }
+                                }
+                            }
+
+                            Card {
+                                SectionTitle { text: "EEPROM settings"; }
+                                FieldRow {
+                                    label: "Device address";
+                                    LineEdit {
+                                        text: root.i2c-addr;
+                                        edited => { root.i2c-addr = self.text; }
+                                    }
+                                }
+                                FieldRow {
+                                    label: "Address bytes (1 or 2)";
+                                    LineEdit {
+                                        text: root.i2c-addr-bytes;
+                                        edited => { root.i2c-addr-bytes = self.text; }
+                                    }
+                                }
+                                FieldRow {
+                                    label: "Page size";
+                                    LineEdit {
+                                        text: root.i2c-page-size;
+                                        edited => { root.i2c-page-size = self.text; }
+                                    }
+                                }
+                            }
+
+                            Card {
+                                SectionTitle { text: "Read / write"; }
+                                FieldRow {
+                                    label: "Offset";
+                                    LineEdit {
+                                        text: root.i2c-offset;
+                                        edited => { root.i2c-offset = self.text; }
+                                    }
+                                }
+                                FieldRow {
+                                    label: "Length";
+                                    LineEdit {
+                                        text: root.i2c-length;
+                                        edited => { root.i2c-length = self.text; }
+                                    }
+                                }
+                                FieldRow {
+                                    label: "Input file";
+                                    LineEdit {
+                                        text: root.i2c-input;
+                                        edited => { root.i2c-input = self.text; }
+                                    }
+                                }
+                                FieldRow {
+                                    label: "Output file (blank = hex)";
+                                    LineEdit {
+                                        text: root.i2c-output;
+                                        edited => { root.i2c-output = self.text; }
+                                    }
+                                }
+                                HorizontalBox {
+                                    spacing: 10px;
+                                    Button {
+                                        text: "Read EEPROM";
+                                        enabled: !root.busy && root.i2c-connected;
+                                        clicked => { root.read-i2c(); }
+                                    }
+                                    CheckBox {
+                                        text: "Verify after write";
+                                        checked: root.i2c-verify;
+                                        toggled => { root.i2c-verify = self.checked; }
+                                    }
+                                    CheckBox {
+                                        text: "Arm write";
+                                        checked: root.i2c-write-armed;
+                                        toggled => { root.i2c-write-armed = self.checked; }
+                                    }
+                                    Button {
+                                        text: "Write EEPROM";
+                                        enabled: !root.busy && root.i2c-connected && root.i2c-write-armed;
+                                        clicked => { root.write-i2c(); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Card {
+                height: 170px;
+                SectionTitle { text: "Activity"; }
+                TextEdit {
+                    text: root.log-text;
+                    read-only: true;
+                    vertical-stretch: 1;
+                }
+            }
+
+            HorizontalBox {
+                spacing: 10px;
+                Text {
+                    text: "Progress";
+                    color: #475569;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    height: 8px;
+                    border-radius: 4px;
+                    background: #e2e8f0;
+                    horizontal-stretch: 1;
+
+                    Rectangle {
+                        width: root.progress-max > 0 ? parent.width * root.progress-value / root.progress-max : 0px;
+                        border-radius: 4px;
+                        background: #2563eb;
+                    }
+                }
+                Text {
+                    text: "\{root.progress-value} / \{root.progress-max}";
+                    color: #475569;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
             }
         }
+    }
 
-        HorizontalBox {
-            spacing: 4px;
-            Text { text: "Length"; width: 180px; vertical-alignment: center; }
-            LineEdit {
-                text: root.spi-length;
-                edited => { root.spi-length = self.text; }
-            }
-        }
+    // ---- onboarding overlay ----------------------------------------
+    if root.show-onboarding : Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        background: #0f172acc;
 
-        HorizontalBox {
-            spacing: 4px;
-            Text { text: "Output file (blank = hex dump)"; width: 180px; vertical-alignment: center; }
-            LineEdit {
-                text: root.spi-output;
-                edited => { root.spi-output = self.text; }
-            }
-        }
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 560px;
+            height: 420px;
+            border-radius: 16px;
+            background: #ffffff;
+            border-width: 1px;
+            border-color: #e2e8f0;
 
-        HorizontalBox {
-            spacing: 4px;
-            Text { text: "Input file"; width: 180px; vertical-alignment: center; }
-            LineEdit {
-                text: root.spi-input;
-                edited => { root.spi-input = self.text; }
-            }
-        }
+            VerticalBox {
+                padding: 26px;
+                spacing: 12px;
 
-        HorizontalBox {
-            spacing: 6px;
+                Text {
+                    text: "Welcome to YAFFlasher";
+                    color: #0f172a;
+                    font-size: 24px;
+                    font-weight: 700;
+                }
+                Text {
+                    text: "A friendly front end for CH341-based SPI NOR and I2C EEPROM flashing.";
+                    color: #475569;
+                    font-size: 14px;
+                    wrap: word-wrap;
+                }
 
-            CheckBox {
-                text: "Verify after write";
-                checked: root.spi-verify;
-                toggled => { root.spi-verify = self.checked; }
-            }
-            CheckBox {
-                text: "Arm write";
-                checked: root.write-armed;
-                toggled => { root.write-armed = self.checked; }
-            }
-            Button {
-                text: "Write";
-                enabled: !root.busy && root.write-armed;
-                clicked => { root.write-spi(); }
-            }
-        }
+                Text {
+                    text: "1.  Connect your CH341 adapter in the mode you need (SPI or I2C).";
+                    color: #334155;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: "2.  Probe or scan so YAFFlasher can identify the chip.";
+                    color: #334155;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: "3.  Read a backup before writing or erasing anything.";
+                    color: #334155;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: "4.  Arm destructive actions deliberately, then write or erase with verify enabled.";
+                    color: #334155;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                }
 
-        HorizontalBox {
-            spacing: 6px;
+                Rectangle { vertical-stretch: 1; background: transparent; }
 
-            Button {
-                text: "Read";
-                enabled: !root.busy;
-                clicked => { root.read-spi(); }
-            }
-            CheckBox {
-                text: "Arm erase";
-                checked: root.erase-armed;
-                toggled => { root.erase-armed = self.checked; }
-            }
-            Button {
-                text: "Erase sector";
-                enabled: !root.busy && root.erase-armed;
-                clicked => { root.erase-spi-sector(); }
-            }
-            Button {
-                text: "Erase chip";
-                enabled: !root.busy && root.erase-armed;
-                clicked => { root.erase-spi-chip(); }
-            }
-        }
+                CheckBox {
+                    text: "Don't show this again";
+                    checked: root.onboarding-dont-show;
+                    toggled => { root.onboarding-dont-show = self.checked; }
+                }
 
-        HorizontalBox {
-            spacing: 4px;
-            Text { text: "I2C addr"; width: 180px; vertical-alignment: center; }
-            LineEdit {
-                text: root.i2c-addr;
-                edited => { root.i2c-addr = self.text; }
+                HorizontalBox {
+                    spacing: 8px;
+                    Rectangle { horizontal-stretch: 1; background: transparent; }
+                    Button {
+                        text: "Skip";
+                        clicked => { root.dismiss-onboarding(); }
+                    }
+                    Button {
+                        text: "Get started";
+                        clicked => { root.dismiss-onboarding(); }
+                    }
+                }
             }
-        }
-
-        HorizontalBox {
-            spacing: 4px;
-            Text { text: "I2C offset"; width: 180px; vertical-alignment: center; }
-            LineEdit {
-                text: root.i2c-offset;
-                edited => { root.i2c-offset = self.text; }
-            }
-        }
-
-        HorizontalBox {
-            spacing: 4px;
-            Text { text: "I2C length"; width: 180px; vertical-alignment: center; }
-            LineEdit {
-                text: root.i2c-length;
-                edited => { root.i2c-length = self.text; }
-            }
-        }
-
-        HorizontalBox {
-            spacing: 4px;
-            Text { text: "Address bytes"; width: 180px; vertical-alignment: center; }
-            LineEdit {
-                text: root.i2c-addr-bytes;
-                edited => { root.i2c-addr-bytes = self.text; }
-            }
-        }
-
-        HorizontalBox {
-            spacing: 4px;
-            Text { text: "Page size"; width: 180px; vertical-alignment: center; }
-            LineEdit {
-                text: root.i2c-page-size;
-                edited => { root.i2c-page-size = self.text; }
-            }
-        }
-
-        HorizontalBox {
-            spacing: 4px;
-            Text { text: "I2C input file"; width: 180px; vertical-alignment: center; }
-            LineEdit {
-                text: root.i2c-input;
-                edited => { root.i2c-input = self.text; }
-            }
-        }
-
-        HorizontalBox {
-            spacing: 4px;
-            Text { text: "I2C output file (blank = hex)"; width: 180px; vertical-alignment: center; }
-            LineEdit {
-                text: root.i2c-output;
-                edited => { root.i2c-output = self.text; }
-            }
-        }
-
-        HorizontalBox {
-            spacing: 6px;
-
-            Button {
-                text: "Probe I2C";
-                enabled: !root.busy;
-                clicked => { root.probe-i2c(); }
-            }
-            Button {
-                text: "Read EEPROM";
-                enabled: !root.busy;
-                clicked => { root.read-i2c(); }
-            }
-            CheckBox {
-                text: "Verify after write";
-                checked: root.i2c-verify;
-                toggled => { root.i2c-verify = self.checked; }
-            }
-            CheckBox {
-                text: "Arm write";
-                checked: root.i2c-write-armed;
-                toggled => { root.i2c-write-armed = self.checked; }
-            }
-            Button {
-                text: "Write EEPROM";
-                enabled: !root.busy && root.i2c-write-armed;
-                clicked => { root.write-i2c(); }
-            }
-        }
-
-        Text {
-            text: root.status-text;
-        }
-
-        Text {
-            text: "Progress: \{root.progress-value} / \{root.progress-max}";
-        }
-
-        TextEdit {
-            text: root.log-text;
-            read-only: true;
-            vertical-stretch: 1;
         }
     }
 }
