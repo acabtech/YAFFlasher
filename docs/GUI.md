@@ -93,9 +93,13 @@ Avoid Qt/wx/Flet for this project.
 - Phase 2: SPI read to hex/file, armed sector/chip erase
 - Phase 3: SPI write with optional verify and SHA-256 report
 - Phase 4: I2C EEPROM panel (probe/read/write, address-bytes, page size)
+- Phase 5 (partial): modern card/tab layout, live status header, progress
+  bar, first-run onboarding with a persisted "don't show again" preference,
+  and a Help button to reopen it
 
-Still open: privilege relaunch, error dialogs, cancellation of long
-operations, file pickers, and a raw I2C transfer composer.
+Still open: pkexec relaunch/permission handling, modal error dialogs,
+cancellation of long operations, native file pickers, and a raw I2C
+transfer composer.
 
 ## Suggested next step
 

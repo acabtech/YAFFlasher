@@ -5,7 +5,8 @@ Decision: build the GUI with **Slint** (`slint` on PyPI), behind
 operation layer stay toolkit-neutral, so the Slint view can be rolled back
 without touching flashing logic.
 
-Status: phases 0-4 implemented; phase 5 open.
+Status: phases 0-4 implemented; phase 5 partially (onboarding shipped,
+privilege relaunch and cancellation open).
 
 Toolkit note: Slint requires Python >= 3.12. The project still supports
 3.10+ for the CLI, so Slint must remain an **optional extra**, never a hard

@@ -92,8 +92,9 @@ yafflasher-gui
 ```
 
 It currently covers SPI probe/read/write/erase and I2C EEPROM
-probe/read/write. See [docs/GUI.md](docs/GUI.md) and
-[plans/gui-slint.md](plans/gui-slint.md).
+probe/read/write, with a first-run onboarding guide (reopenable from Help)
+and a persisted "don't show again" preference. See
+[docs/GUI.md](docs/GUI.md) and [plans/gui-slint.md](plans/gui-slint.md).
 
 ## Hardware setup
 
