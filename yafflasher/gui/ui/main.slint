@@ -19,6 +19,16 @@ export component MainWindow inherits Window {
     in-out property <bool> erase-armed: false;
     in-out property <bool> write-armed: false;
 
+    in-out property <string> i2c-addr: "0x50";
+    in-out property <string> i2c-offset: "0";
+    in-out property <string> i2c-length: "256";
+    in-out property <string> i2c-addr-bytes: "1";
+    in-out property <string> i2c-page-size: "8";
+    in-out property <string> i2c-input: "";
+    in-out property <string> i2c-output: "";
+    in-out property <bool> i2c-verify: true;
+    in-out property <bool> i2c-write-armed: false;
+
     callback connect-spi();
     callback probe-spi();
     callback read-spi();
@@ -27,6 +37,9 @@ export component MainWindow inherits Window {
     callback erase-spi-chip();
     callback connect-i2c();
     callback scan-i2c();
+    callback probe-i2c();
+    callback read-i2c();
+    callback write-i2c();
 
     VerticalBox {
         padding: 8px;
@@ -135,6 +148,99 @@ export component MainWindow inherits Window {
                 text: "Erase chip";
                 enabled: !root.busy && root.erase-armed;
                 clicked => { root.erase-spi-chip(); }
+            }
+        }
+
+        HorizontalBox {
+            spacing: 4px;
+            Text { text: "I2C addr"; width: 180px; vertical-alignment: center; }
+            LineEdit {
+                text: root.i2c-addr;
+                edited => { root.i2c-addr = self.text; }
+            }
+        }
+
+        HorizontalBox {
+            spacing: 4px;
+            Text { text: "I2C offset"; width: 180px; vertical-alignment: center; }
+            LineEdit {
+                text: root.i2c-offset;
+                edited => { root.i2c-offset = self.text; }
+            }
+        }
+
+        HorizontalBox {
+            spacing: 4px;
+            Text { text: "I2C length"; width: 180px; vertical-alignment: center; }
+            LineEdit {
+                text: root.i2c-length;
+                edited => { root.i2c-length = self.text; }
+            }
+        }
+
+        HorizontalBox {
+            spacing: 4px;
+            Text { text: "Address bytes"; width: 180px; vertical-alignment: center; }
+            LineEdit {
+                text: root.i2c-addr-bytes;
+                edited => { root.i2c-addr-bytes = self.text; }
+            }
+        }
+
+        HorizontalBox {
+            spacing: 4px;
+            Text { text: "Page size"; width: 180px; vertical-alignment: center; }
+            LineEdit {
+                text: root.i2c-page-size;
+                edited => { root.i2c-page-size = self.text; }
+            }
+        }
+
+        HorizontalBox {
+            spacing: 4px;
+            Text { text: "I2C input file"; width: 180px; vertical-alignment: center; }
+            LineEdit {
+                text: root.i2c-input;
+                edited => { root.i2c-input = self.text; }
+            }
+        }
+
+        HorizontalBox {
+            spacing: 4px;
+            Text { text: "I2C output file (blank = hex)"; width: 180px; vertical-alignment: center; }
+            LineEdit {
+                text: root.i2c-output;
+                edited => { root.i2c-output = self.text; }
+            }
+        }
+
+        HorizontalBox {
+            spacing: 6px;
+
+            Button {
+                text: "Probe I2C";
+                enabled: !root.busy;
+                clicked => { root.probe-i2c(); }
+            }
+            Button {
+                text: "Read EEPROM";
+                enabled: !root.busy;
+                clicked => { root.read-i2c(); }
+            }
+            CheckBox {
+                text: "Verify after write";
+                checked: root.i2c-verify;
+                toggled => { root.i2c-verify = self.checked; }
+            }
+            CheckBox {
+                text: "Arm write";
+                checked: root.i2c-write-armed;
+                toggled => { root.i2c-write-armed = self.checked; }
+            }
+            Button {
+                text: "Write EEPROM";
+                enabled: !root.busy && root.i2c-write-armed;
+                clicked => { root.write-i2c(); }
             }
         }
 

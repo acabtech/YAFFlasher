@@ -174,6 +174,83 @@ def main(argv: Optional[List[str]] = None) -> int:
     window.erase_spi_sector = erase_sector
     window.erase_spi_chip = erase_chip
 
+    def i2c_params():
+        addr = parse_int(window.i2c_addr, 0x50)
+        addr_bytes = parse_int(window.i2c_addr_bytes, 1)
+        page_size = parse_int(window.i2c_page_size, 8)
+        if addr_bytes not in (1, 2):
+            raise ValueError("address bytes must be 1 or 2")
+        if page_size <= 0:
+            raise ValueError("page size must be positive")
+        return addr, addr_bytes, page_size
+
+    def probe_i2c() -> None:
+        try:
+            addr, _, _ = i2c_params()
+        except ValueError as exc:
+            view.log(f"invalid I2C parameter: {exc}")
+            return
+        view.log("ACK" if controller.i2c_probe(addr) else "no device")
+
+    def read_i2c() -> None:
+        try:
+            addr, addr_bytes, page_size = i2c_params()
+            offset = parse_int(window.i2c_offset)
+            length = parse_int(window.i2c_length, 256)
+        except ValueError as exc:
+            view.log(f"invalid I2C parameter: {exc}")
+            return
+        data = controller.i2c_read(
+            addr, offset, length, addr_bytes=addr_bytes, page_size=page_size
+        )
+        if data is None:
+            return
+        path = window.i2c_output.strip()
+        if path:
+            try:
+                Path(path).write_bytes(data)
+            except OSError as exc:
+                view.log(f"cannot write {path}: {exc}")
+                return
+            view.log(f"wrote {len(data)} bytes to {path}")
+        else:
+            view.log(hex_dump(data, offset))
+
+    def write_i2c() -> None:
+        if not window.i2c_write_armed:
+            view.log("I2C write is not armed")
+            return
+        try:
+            addr, addr_bytes, page_size = i2c_params()
+            offset = parse_int(window.i2c_offset)
+        except ValueError as exc:
+            view.log(f"invalid I2C parameter: {exc}")
+            return
+        path = window.i2c_input.strip()
+        if not path:
+            view.log("no I2C input file selected")
+            return
+        try:
+            data = Path(path).read_bytes()
+        except OSError as exc:
+            view.log(f"cannot read {path}: {exc}")
+            return
+        result = controller.i2c_write(
+            addr, offset, data,
+            addr_bytes=addr_bytes,
+            page_size=page_size,
+            verify=window.i2c_verify,
+        )
+        if result is not None:
+            message = f"programmed {result.length} bytes at 0x{result.offset:06x}"
+            if result.sha256:
+                message += f", verify OK (SHA-256 {result.sha256})"
+            view.log(message)
+
+    window.probe_i2c = probe_i2c
+    window.read_i2c = read_i2c
+    window.write_i2c = write_i2c
+
     view.log("YAFFlasher GUI ready")
     try:
         window.run()
