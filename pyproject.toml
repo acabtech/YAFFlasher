@@ -24,4 +24,4 @@ classifiers = [
 yafflasher = "yafflasher.__main__:main"
 
 [tool.setuptools]
-packages = ["yafflasher"]
+packages = ["yafflasher", "yafflasher.chips", "yafflasher.gui"]

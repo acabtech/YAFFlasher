@@ -1,0 +1,46 @@
+"""Offline tests for the toolkit-neutral GUI controller."""
+
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from yafflasher.gui.controller import EventKind, FlasherController  # noqa: E402
+from tests.test_operations import FakeI2C, FakeSPI  # noqa: E402
+
+
+class ControllerTests(unittest.TestCase):
+    def test_spi_probe_emits_events(self):
+        events = []
+        ctl = FlasherController(
+            on_event=events.append, spi_factory=FakeSPI
+        )
+        self.assertTrue(ctl.connect_spi())
+        result = ctl.spi_probe()
+        self.assertIsNotNone(result)
+        kinds = [e.kind for e in events]
+        self.assertIn(EventKind.BUSY, kinds)
+        self.assertIn(EventKind.SPI_PROBED, kinds)
+        self.assertIn(EventKind.IDLE, kinds)
+        ctl.close()
+
+    def test_i2c_scan_emits_addresses(self):
+        events = []
+        ctl = FlasherController(on_event=events.append, i2c_factory=FakeI2C)
+        self.assertTrue(ctl.connect_i2c())
+        self.assertEqual(ctl.i2c_scan(), [0x50])
+        self.assertEqual(events[-1].kind, EventKind.I2C_SCANNED)
+        ctl.close()
+
+    def test_operation_without_connection_reports_error(self):
+        events = []
+        ctl = FlasherController(on_event=events.append)
+        self.assertIsNone(ctl.spi_probe())
+        self.assertEqual(events[-1].kind, EventKind.ERROR)
+
+
+if __name__ == "__main__":
+    unittest.main()
