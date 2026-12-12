@@ -1,0 +1,77 @@
+# GUI architecture and toolkit choice
+
+## Wiring (already in the tree)
+
+```
+yafflasher/
+├── operations.py        UI-agnostic SPI/I2C services + result dataclasses
+└── gui/
+    └── controller.py    FlasherController: toolkit-neutral state + events
+```
+
+- `operations.SpiService` / `I2cService` own the hardware session and expose
+  `probe`, `read`, `write`, `erase_*`, `scan`, `xfer`, with an optional
+  `progress(label, done, total)` callback.
+- `gui.controller.FlasherController` wraps those services and emits
+  `Event(kind, message, done, total, payload)` objects
+  (`LOG`, `BUSY`, `IDLE`, `PROGRESS`, `SPI_PROBED`, `I2C_SCANNED`,
+  `WRITE_DONE`, `ERROR`).
+- A front end only has to (a) render events and (b) call controller methods.
+  Swapping Tkinter for GTK or Slint is therefore a view-only change.
+
+The CLI (`yafflasher/__main__.py`) already uses the same operation layer, so
+there is no duplicated protocol logic to drift.
+
+## Toolkit comparison
+
+> The question mentioned "Slink"; this document assumes **Slint**
+> (`slint` on PyPI). If a different project was meant, only the numbers in
+> this table change.
+
+| Toolkit | Python package(s) | Extra system deps | Size / weight | Fit for this tool |
+| --- | --- | --- | --- | --- |
+| **Tkinter** | none (stdlib) | Tk shared libs (`libtk8.6`) | smallest | zero-dep promise, but dated widgets; **broken on this machine** (`libtk8.6.so` missing) |
+| **Slint** | `slint` (one wheel) | none on typical Linux wheels | one self-contained Rust runtime | modern declarative UI, `.slint` files, good fit for a small tool |
+| **GTK 4** | `PyGObject` (`gi`) | GTK 4, GLib, GObject, Pango, GDK Pixbuf, … | heaviest system chain | best GNOME integration; `gi` is already present here |
+| **Qt (PySide6)** | `PySide6` | bundled in wheel | very large (~hundreds of MB) | overkill |
+| **wxPython** | `wxPython` | wxWidgets | large | not worth it |
+| **Dear PyGui** | `dearpygui` | GPU driver | medium | game-like UI, not native |
+| **Flet** | `flet` | Flutter runtime | large | web-like UI |
+| **Textual** | `textual` | none | small | terminal UI only, not a GUI |
+| **Local web UI** | none (stdlib `http.server`) | a browser | zero Python deps | good zero-dep fallback, but not a native window |
+
+### Measured on this machine
+
+```
+tkinter : FAILS   (libtk8.6.so: cannot open shared object file)
+gi      : OK      (PyGObject present)
+slint   : not installed
+PySide6 : not installed
+textual : not installed
+```
+
+## Recommendation
+
+**Least additional dependencies, ranked:**
+
+1. **Tkinter** — truly zero new packages, matching the project's
+   zero-dependency promise. It is the lightest choice *if* the Tk library is
+   installed; on this machine it currently is not, so it needs
+   `tk` from the distro first.
+2. **Slint** — exactly one pip dependency (`slint`), no GTK system stack,
+   declarative UI files, and a modern look. Best "one dependency" option.
+3. **GTK** — `gi` is already available here, but shipping it means depending
+   on the full GTK 4 stack and distro packages. Choose it only if deep GNOME
+   integration (file choosers, libadwaita styling) matters more than
+   dependency count.
+
+If the goal is the smallest *installable* dependency set: **Tkinter**.
+If the goal is the smallest *modern-UI* dependency set: **Slint**.
+Avoid Qt/wx/Flet for this project.
+
+## Suggested next step
+
+Implement one concrete front end against `FlasherController` (Tkinter first
+if `tk` can be installed, otherwise Slint), then add a second only if the
+first proves limiting. The controller contract is the stable part; the
+toolkit is disposable.

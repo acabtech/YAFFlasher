@@ -8,6 +8,14 @@ Nothing is released yet; everything below ships in v0.1.0 (see
 [plans/milestones.md](plans/milestones.md) for the roadmap).
 
 ### Added
+- Shared, UI-agnostic operation layer (`operations.py`) with `SpiService` /
+  `I2cService`, `SpiProbeResult` / `WriteResult`, progress callbacks, and a
+  reusable `verify_readback` helper
+- Toolkit-neutral GUI controller (`gui/controller.py`) with an event model,
+  ready for a Tkinter, GTK or Slint front end
+- `docs/GUI.md` (toolkit comparison) and `plans/flashrom-parity.md` (CLI gap
+  analysis against flashrom v1.8.0)
+- Offline tests for the operation layer and GUI controller
 - Initial repository scaffolding, MIT license and CI workflow
 - `spi` backend via Linux `spidev` with kernel-correct ioctl encoding
 - Direct CH341 SPI backend (`ch341_spi.py`) using the `0xA8` SPI stream

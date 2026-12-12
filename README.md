@@ -167,6 +167,9 @@ for larger ones — check the chip datasheet.
 YAFFlasher/
 ├── yafflasher/
 │   ├── __main__.py      CLI (spi / i2c subcommands)
+│   ├── operations.py    UI-agnostic operation layer (shared by CLI and GUI)
+│   ├── gui/
+│   │   └── controller.py toolkit-neutral GUI controller + event model
 │   ├── ch341_spi.py     direct CH341 SPI backend (default, libusb)
 │   ├── spi.py           optional spidev wrapper with kernel-correct ioctls
 │   ├── flash.py         24-bit SPI NOR flash operations
@@ -174,7 +177,8 @@ YAFFlasher/
 │   └── i2c.py           CH341 I2C stream encoder + 24-series EEPROM layer
 ├── scripts/             setup, diagnostics and pkexec wrapper
 ├── tests/               offline protocol/command-framing tests
-├── docs/                hardware notes and protocol reference
+├── docs/                hardware notes, protocol reference, GUI notes
+├── plans/               milestones and flashrom-parity analysis
 ├── Makefile
 └── pyproject.toml
 ```
