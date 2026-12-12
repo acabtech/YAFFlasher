@@ -8,6 +8,9 @@ Nothing is released yet; everything below ships in v0.1.0 (see
 [plans/milestones.md](plans/milestones.md) for the roadmap).
 
 ### Added
+- Optional **Slint GUI** (`.[gui]` extra, `yafflasher-gui` entry point):
+  SPI probe/read/write/erase and I2C EEPROM probe/read/write, built on the
+  toolkit-neutral `FlasherController`
 - Shared, UI-agnostic operation layer (`operations.py`) with `SpiService` /
   `I2cService`, `SpiProbeResult` / `WriteResult`, progress callbacks, and a
   reusable `verify_readback` helper

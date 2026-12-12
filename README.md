@@ -35,7 +35,8 @@ USB-to-I2C interface, with multi-chip CH34x family support (CH347, CH340,
 UART terminal). The plan lives in
 [plans/milestones.md](plans/milestones.md):
 
-- **v0.1.0** — the flasher release: CLI plus an stdlib **Tkinter GUI**,
+- **v0.1.0** — the flasher release: CLI plus an optional **Slint GUI**
+  (one pip extra, Python 3.12+),
   flasher robustness (4-byte SPI addressing, JEDEC-ID database, EEPROM
   autodetect), CH34x backend abstraction, general-purpose I2C CLI
   groundwork
@@ -78,6 +79,21 @@ Or use it directly without installing:
 python3 -m yafflasher --help
 ./scripts/run.sh --help            # wraps the above in pkexec
 ```
+
+### GUI (optional)
+
+The GUI uses [Slint](https://slint.dev) and is an optional extra, so the CLI
+keeps its zero-Python-dependency install:
+
+```bash
+python3 -m pip install -e '.[gui]'   # Slint requires Python 3.12+
+yafflasher-gui
+# or: python3 -m yafflasher.gui.slint_app
+```
+
+It currently covers SPI probe/read/write/erase and I2C EEPROM
+probe/read/write. See [docs/GUI.md](docs/GUI.md) and
+[plans/gui-slint.md](plans/gui-slint.md).
 
 ## Hardware setup
 

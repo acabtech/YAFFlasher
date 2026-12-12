@@ -1,12 +1,27 @@
 # GUI architecture and toolkit choice
 
+Decision: **Slint** (`slint` on PyPI), behind `FlasherController`.
+
+## Running
+
+```bash
+python3 -m pip install -e '.[gui]'   # Slint needs Python >= 3.12
+yafflasher-gui
+# or
+python3 -m yafflasher.gui.slint_app
+```
+
+The CLI never imports Slint, so `pip install -e .` stays dependency-free.
+
 ## Wiring (already in the tree)
 
 ```
 yafflasher/
 ├── operations.py        UI-agnostic SPI/I2C services + result dataclasses
 └── gui/
-    └── controller.py    FlasherController: toolkit-neutral state + events
+    ├── controller.py    FlasherController: toolkit-neutral state + events
+    ├── slint_app.py     Slint view adapter + entry point
+    └── ui/main.slint    declarative window (SPI + I2C panels)
 ```
 
 - `operations.SpiService` / `I2cService` own the hardware session and expose
@@ -68,6 +83,19 @@ textual : not installed
 If the goal is the smallest *installable* dependency set: **Tkinter**.
 If the goal is the smallest *modern-UI* dependency set: **Slint**.
 Avoid Qt/wx/Flet for this project.
+
+**Chosen: Slint**, implemented in phases (see `plans/gui-slint.md`).
+
+## Implemented so far
+
+- Phase 0: optional `gui` extra and `.slint` package data
+- Phase 1: Slint shell, connect/probe SPI, connect/scan I2C, log + progress
+- Phase 2: SPI read to hex/file, armed sector/chip erase
+- Phase 3: SPI write with optional verify and SHA-256 report
+- Phase 4: I2C EEPROM panel (probe/read/write, address-bytes, page size)
+
+Still open: privilege relaunch, error dialogs, cancellation of long
+operations, file pickers, and a raw I2C transfer composer.
 
 ## Suggested next step
 
