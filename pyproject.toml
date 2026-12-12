@@ -20,8 +20,14 @@ classifiers = [
     "Topic :: System :: Hardware",
 ]
 
+[project.optional-dependencies]
+gui = ["slint>=1.12; python_version >= '3.12'"]
+
 [project.scripts]
 yafflasher = "yafflasher.__main__:main"
 
 [tool.setuptools]
 packages = ["yafflasher", "yafflasher.chips", "yafflasher.gui"]
+
+[tool.setuptools.package-data]
+"yafflasher.gui" = ["ui/*.slint"]
