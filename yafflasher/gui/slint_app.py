@@ -34,6 +34,24 @@ def _load_slint():
     return slint
 
 
+def parse_int(text: str, default: int = 0) -> int:
+    """Parse a CLI-style integer (decimal or 0x-prefixed)."""
+    text = text.strip()
+    if not text:
+        return default
+    return int(text, 0)
+
+
+def hex_dump(data: bytes, offset: int = 0) -> str:
+    """Render bytes as a classic 16-byte-per-line hex dump."""
+    lines = []
+    for i in range(0, len(data), 16):
+        chunk = data[i : i + 16]
+        ascii_ = "".join(chr(c) if 32 <= c < 127 else "." for c in chunk)
+        lines.append(f"{offset + i:08x}  {chunk.hex(' '):<47}  |{ascii_}|")
+    return "\n".join(lines)
+
+
 class SlintView:
     """Translate controller events into Slint window properties."""
 
@@ -83,6 +101,50 @@ def main(argv: Optional[List[str]] = None) -> int:
     window.probe_spi = lambda: controller.spi_probe()
     window.connect_i2c = lambda: controller.connect_i2c()
     window.scan_i2c = lambda: controller.i2c_scan()
+
+    def read_spi() -> None:
+        try:
+            offset = parse_int(window.spi_offset)
+            length = parse_int(window.spi_length, 256)
+        except ValueError as exc:
+            view.log(f"invalid number: {exc}")
+            return
+        data = controller.spi_read(offset, length)
+        if data is None:
+            return
+        path = window.spi_output.strip()
+        if path:
+            try:
+                Path(path).write_bytes(data)
+            except OSError as exc:
+                view.log(f"cannot write {path}: {exc}")
+                return
+            view.log(f"wrote {len(data)} bytes to {path}")
+        else:
+            view.log(hex_dump(data, offset))
+
+    def erase_sector() -> None:
+        if not window.erase_armed:
+            view.log("erase is not armed")
+            return
+        try:
+            offset = parse_int(window.spi_offset)
+        except ValueError as exc:
+            view.log(f"invalid offset: {exc}")
+            return
+        if controller.spi_erase_sector(offset):
+            view.log(f"sector at 0x{offset:06x} erased")
+
+    def erase_chip() -> None:
+        if not window.erase_armed:
+            view.log("erase is not armed")
+            return
+        if controller.spi_erase_chip():
+            view.log("chip erased")
+
+    window.read_spi = read_spi
+    window.erase_spi_sector = erase_sector
+    window.erase_spi_chip = erase_chip
 
     view.log("YAFFlasher GUI ready")
     try:

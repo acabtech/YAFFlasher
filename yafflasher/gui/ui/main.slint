@@ -1,9 +1,9 @@
-import { Button, HorizontalBox, TextEdit, VerticalBox } from "std-widgets.slint";
+import { Button, CheckBox, HorizontalBox, LineEdit, TextEdit, VerticalBox } from "std-widgets.slint";
 
 export component MainWindow inherits Window {
     title: "YAFFlasher";
     width: 880px;
-    height: 560px;
+    height: 640px;
 
     in-out property <string> status-text: "Disconnected";
     in-out property <string> log-text: "";
@@ -11,8 +11,16 @@ export component MainWindow inherits Window {
     in-out property <int> progress-max: 100;
     in-out property <bool> busy: false;
 
+    in-out property <string> spi-offset: "0";
+    in-out property <string> spi-length: "256";
+    in-out property <string> spi-output: "";
+    in-out property <bool> erase-armed: false;
+
     callback connect-spi();
     callback probe-spi();
+    callback read-spi();
+    callback erase-spi-sector();
+    callback erase-spi-chip();
     callback connect-i2c();
     callback scan-i2c();
 
@@ -42,6 +50,58 @@ export component MainWindow inherits Window {
                 text: "Scan I2C";
                 enabled: !root.busy;
                 clicked => { root.scan-i2c(); }
+            }
+        }
+
+        HorizontalBox {
+            spacing: 4px;
+            Text { text: "Offset"; width: 180px; vertical-alignment: center; }
+            LineEdit {
+                text: root.spi-offset;
+                edited => { root.spi-offset = self.text; }
+            }
+        }
+
+        HorizontalBox {
+            spacing: 4px;
+            Text { text: "Length"; width: 180px; vertical-alignment: center; }
+            LineEdit {
+                text: root.spi-length;
+                edited => { root.spi-length = self.text; }
+            }
+        }
+
+        HorizontalBox {
+            spacing: 4px;
+            Text { text: "Output file (blank = hex dump)"; width: 180px; vertical-alignment: center; }
+            LineEdit {
+                text: root.spi-output;
+                edited => { root.spi-output = self.text; }
+            }
+        }
+
+        HorizontalBox {
+            spacing: 6px;
+
+            Button {
+                text: "Read";
+                enabled: !root.busy;
+                clicked => { root.read-spi(); }
+            }
+            CheckBox {
+                text: "Arm erase";
+                checked: root.erase-armed;
+                toggled => { root.erase-armed = self.checked; }
+            }
+            Button {
+                text: "Erase sector";
+                enabled: !root.busy && root.erase-armed;
+                clicked => { root.erase-spi-sector(); }
+            }
+            Button {
+                text: "Erase chip";
+                enabled: !root.busy && root.erase-armed;
+                clicked => { root.erase-spi-chip(); }
             }
         }
 

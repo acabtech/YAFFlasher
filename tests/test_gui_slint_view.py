@@ -10,7 +10,7 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from yafflasher.gui.controller import Event, EventKind  # noqa: E402
-from yafflasher.gui.slint_app import SlintView  # noqa: E402
+from yafflasher.gui.slint_app import SlintView, hex_dump, parse_int  # noqa: E402
 
 
 def fake_window() -> SimpleNamespace:
@@ -21,6 +21,24 @@ def fake_window() -> SimpleNamespace:
         progress_max=100,
         busy=False,
     )
+
+
+class HelperTests(unittest.TestCase):
+    def test_parse_int_accepts_decimal_and_hex(self):
+        self.assertEqual(parse_int("4096"), 4096)
+        self.assertEqual(parse_int("0x1000"), 4096)
+        self.assertEqual(parse_int(""), 0)
+        self.assertEqual(parse_int(" ", 256), 256)
+
+    def test_parse_int_rejects_garbage(self):
+        with self.assertRaises(ValueError):
+            parse_int("not-a-number")
+
+    def test_hex_dump_formats_offsets_and_ascii(self):
+        text = hex_dump(b"AB\x00", offset=0x10)
+        self.assertTrue(text.startswith("00000010"))
+        self.assertIn("41 42 00", text)
+        self.assertIn("|AB.|", text)
 
 
 class SlintViewTests(unittest.TestCase):
