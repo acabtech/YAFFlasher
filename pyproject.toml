@@ -25,6 +25,7 @@ gui = ["slint>=1.12; python_version >= '3.12'"]
 
 [project.scripts]
 yafflasher = "yafflasher.__main__:main"
+yafflasher-gui = "yafflasher.gui.slint_app:main"
 
 [tool.setuptools]
 packages = ["yafflasher", "yafflasher.chips", "yafflasher.gui"]
