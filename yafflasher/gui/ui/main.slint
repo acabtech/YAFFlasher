@@ -730,12 +730,33 @@ export component MainWindow inherits Window {
                     }
                 }
 
-                Card {
+            }
+        }
+
+        // ---- activity ----------------------------------------------
+        VerticalBox {
+            padding: 10px;
+            padding-top: 0;
+            vertical-stretch: 1;
+
+            Rectangle {
+                vertical-stretch: 1;
+                background: #111827;
+                border-radius: 12px;
+                border-width: 1px;
+                border-color: #334155;
+
+                VerticalBox {
+                    padding: 10px;
+                    spacing: 6px;
+                    alignment: stretch;
+
                     SectionTitle { text: "Activity"; }
                     TextEdit {
                         text: root.log-text;
                         read-only: true;
                         min-height: 60px;
+                        vertical-stretch: 1;
                     }
 
                     HorizontalBox {
