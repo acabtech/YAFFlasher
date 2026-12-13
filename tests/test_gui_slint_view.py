@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import sys
+import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from yafflasher.gui.controller import Event, EventKind  # noqa: E402
 from yafflasher.gui.slint_app import (  # noqa: E402
     SlintView,
+    TaskRunner,
     default_dump_path,
     hex_dump,
     human_size,
@@ -26,6 +29,7 @@ def fake_window() -> SimpleNamespace:
         log_text="",
         progress_value=0,
         progress_max=100,
+        progress_text="",
         busy=False,
         error_text="",
         show_error=False,
@@ -117,6 +121,60 @@ class SlintViewTests(unittest.TestCase):
         view.handle(Event(EventKind.SPI_PROBED, "chip: W25Q80", payload=payload))
         self.assertEqual(window.spi_length, str(1024 * 1024))
         self.assertIn("read length set to 1 MiB", window.log_text)
+
+    def test_progress_text_is_throttled_to_five_seconds(self):
+        window = fake_window()
+        view = SlintView(window)
+        with patch("yafflasher.gui.slint_app.time.monotonic", return_value=100.0):
+            view.handle(Event(EventKind.BUSY, "read"))
+            view.handle(Event(EventKind.PROGRESS, "read", done=1024, total=4096))
+        first = window.progress_text
+        self.assertIn("25%", first)
+
+        with patch("yafflasher.gui.slint_app.time.monotonic", return_value=102.0):
+            view.handle(Event(EventKind.PROGRESS, "read", done=2048, total=4096))
+        self.assertEqual(window.progress_text, first)
+        self.assertEqual(window.progress_value, 2048)
+
+        with patch("yafflasher.gui.slint_app.time.monotonic", return_value=106.0):
+            view.handle(Event(EventKind.PROGRESS, "read", done=4096, total=4096))
+        self.assertIn("100%", window.progress_text)
+        self.assertIn("kB/s", window.progress_text)
+        self.assertIn("done", window.progress_text)
+
+    def test_events_from_worker_thread_wait_for_drain(self):
+        window = fake_window()
+        view = SlintView(window)
+        worker = threading.Thread(
+            target=view.handle, args=(Event(EventKind.LOG, "from worker"),)
+        )
+        worker.start()
+        worker.join()
+        self.assertEqual(window.log_text, "")
+        view.drain()
+        self.assertIn("from worker", window.log_text)
+
+    def test_task_runner_rejects_second_operation(self):
+        posted = []
+        runner = TaskRunner(posted.append)
+        started = threading.Event()
+        release = threading.Event()
+
+        def first() -> None:
+            started.set()
+            release.wait(timeout=2)
+
+        self.assertTrue(runner.run(first))
+        started.wait(timeout=2)
+        self.assertFalse(runner.run(lambda: None))
+        release.set()
+        for _ in range(100):
+            if posted:
+                break
+            threading.Event().wait(0.01)
+        for action in posted:
+            action()
+        self.assertFalse(runner.running)
 
     def test_probe_does_not_override_length_for_same_chip(self):
         window = fake_window()

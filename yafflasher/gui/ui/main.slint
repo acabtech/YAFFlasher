@@ -55,6 +55,7 @@ export component MainWindow inherits Window {
     in-out property <string> log-text: "";
     in-out property <int> progress-value: 0;
     in-out property <int> progress-max: 100;
+    in-out property <string> progress-text: "";
     in-out property <bool> busy: false;
     in-out property <bool> spi-connected: false;
     in-out property <bool> i2c-connected: false;
@@ -515,10 +516,13 @@ export component MainWindow inherits Window {
                             }
                         }
                         Text {
-                            text: "\{root.progress-value} / \{root.progress-max}";
+                            text: root.progress-text;
                             color: #94a3b8;
                             font-size: 12px;
                             vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            min-width: 240px;
+                            overflow: elide;
                         }
                     }
                 }

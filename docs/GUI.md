@@ -33,6 +33,13 @@ yafflasher/
   `WRITE_DONE`, `ERROR`).
 - A front end only has to (a) render events and (b) call controller methods.
   Swapping Tkinter for GTK or Slint is therefore a view-only change.
+- The Slint GUI runs hardware work on one worker thread at a time
+  (`TaskRunner`), so the window keeps painting during long reads and writes.
+  Events from that thread are queued and applied on the UI thread by a
+  100 ms Slint timer; only one operation can run at once, which also stops a
+  double click from starting the same read twice.
+- Progress text is refreshed at most every 5 seconds (and on completion):
+  bytes done / total, percent, speed in kB/s, and total time when finished.
 
 The CLI (`yafflasher/__main__.py`) already uses the same operation layer, so
 there is no duplicated protocol logic to drift.

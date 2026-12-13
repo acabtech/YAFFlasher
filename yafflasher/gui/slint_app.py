@@ -11,10 +11,13 @@ The view is intentionally thin: all hardware work goes through
 
 from __future__ import annotations
 
+import queue
 import sys
-from datetime import datetime
+import threading
+import time
+from datetime import datetime, timedelta
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Callable, List, Optional, Tuple
 
 from .controller import Event, EventKind, FlasherController
 from .dialogs import has_file_dialog, pick_open_file, pick_save_file
@@ -81,13 +84,43 @@ def default_dump_path(kind: str, detail: str = "",
 
 
 class SlintView:
-    """Translate controller events into Slint window properties."""
+    """Translate controller events into Slint window properties.
+
+    Hardware work runs on a worker thread, so events can arrive from any
+    thread. Slint properties may only be touched from the thread that runs
+    the Slint event loop, so :meth:`handle` posts the update and
+    :meth:`drain` (called by a UI timer) applies it on the main thread.
+    """
+
+    PROGRESS_INTERVAL = 5.0
 
     def __init__(self, window: object, max_log_lines: int = 200) -> None:
         self.window = window
         self.max_log_lines = max_log_lines
         self._lines: List[str] = []
         self._spi_capacity: Optional[int] = None
+        self._main_thread = threading.get_ident()
+        self._pending: "queue.Queue[Callable[[], None]]" = queue.Queue()
+        self._progress_started: Optional[float] = None
+        self._progress_last = 0.0
+        self._progress_base = 0
+
+    # -- cross-thread plumbing -----------------------------------------
+    def post(self, action: Callable[[], None]) -> None:
+        """Run ``action`` on the Slint thread, now or on the next drain."""
+        if threading.get_ident() == self._main_thread:
+            action()
+        else:
+            self._pending.put(action)
+
+    def drain(self) -> None:
+        """Apply queued updates; called by the UI timer."""
+        while True:
+            try:
+                action = self._pending.get_nowait()
+            except queue.Empty:
+                return
+            action()
 
     def log(self, message: str) -> None:
         self._lines.append(message)
@@ -95,6 +128,9 @@ class SlintView:
         self.window.log_text = "\n".join(self._lines)
 
     def handle(self, event: Event) -> None:
+        self.post(lambda: self._apply(event))
+
+    def _apply(self, event: Event) -> None:
         if event.kind is EventKind.LOG:
             self.log(event.message)
         elif event.kind is EventKind.ERROR:
@@ -104,12 +140,17 @@ class SlintView:
         elif event.kind is EventKind.BUSY:
             self.window.busy = True
             self.window.status_text = event.message
+            self._progress_started = None
+            self._progress_last = 0.0
+            self._progress_base = 0
+            self.window.progress_value = 0
+            self.window.progress_max = 100
+            self.window.progress_text = f"{event.message}…"
         elif event.kind is EventKind.IDLE:
             self.window.busy = False
             self.window.status_text = "Ready"
         elif event.kind is EventKind.PROGRESS:
-            self.window.progress_value = event.done
-            self.window.progress_max = max(event.total, 1)
+            self._apply_progress(event)
         elif event.kind is EventKind.SPI_PROBED:
             payload = event.payload
             status = getattr(payload, "status_text", "")
@@ -131,6 +172,66 @@ class SlintView:
         elif event.kind is EventKind.WRITE_DONE:
             self.log(event.message)
 
+    def _apply_progress(self, event: Event) -> None:
+        total = max(event.total, 1)
+        self.window.progress_value = event.done
+        self.window.progress_max = total
+
+        now = time.monotonic()
+        pct = 100.0 * event.done / total
+        if self._progress_started is None:
+            self._progress_started = now
+            self._progress_last = now
+            self.window.progress_text = (
+                f"{human_size(event.done)} / {human_size(event.total)} · {pct:.0f}%"
+            )
+            return
+
+        finished = event.done >= event.total
+        if not finished and now - self._progress_last < self.PROGRESS_INTERVAL:
+            return
+
+        elapsed = now - self._progress_started
+        moved = event.done - self._progress_base
+        speed = moved / elapsed / 1000.0 if elapsed > 0 else 0.0
+        self._progress_last = now
+        suffix = f"{speed:.1f} kB/s"
+        if finished:
+            suffix += f" · done in {elapsed:.1f} s"
+        self.window.progress_text = (
+            f"{human_size(event.done)} / {human_size(event.total)} · "
+            f"{pct:.0f}% · {suffix}"
+        )
+
+
+class TaskRunner:
+    """Run one blocking hardware operation at a time off the UI thread."""
+
+    def __init__(self, post: Callable[[Callable[[], None]], None]) -> None:
+        self._post = post
+        self._running = False
+
+    @property
+    def running(self) -> bool:
+        return self._running
+
+    def run(self, action: Callable[[], None]) -> bool:
+        if self._running:
+            return False
+        self._running = True
+
+        def worker() -> None:
+            try:
+                action()
+            finally:
+                self._post(self._finish)
+
+        threading.Thread(target=worker, name="yafflasher-op", daemon=True).start()
+        return True
+
+    def _finish(self) -> None:
+        self._running = False
+
 
 def main(argv: Optional[List[str]] = None) -> int:
     slint = _load_slint()
@@ -141,14 +242,25 @@ def main(argv: Optional[List[str]] = None) -> int:
     window = components.MainWindow()
     view = SlintView(window)
     controller = FlasherController(on_event=view.handle)
+    runner = TaskRunner(view.post)
 
-    window.probe_spi = lambda: controller.spi_probe()
-    window.scan_i2c = lambda: controller.i2c_scan()
+    def run_task(action: Callable[[], None]) -> None:
+        if not runner.run(action):
+            view.log("an operation is already running")
+
+    window.probe_spi = lambda: run_task(controller.spi_probe)
+    window.scan_i2c = lambda: run_task(controller.i2c_scan)
 
     def connect_spi() -> None:
+        if runner.running:
+            view.log("wait for the current operation to finish")
+            return
         window.spi_connected = controller.connect_spi()
 
     def connect_i2c() -> None:
+        if runner.running:
+            view.log("wait for the current operation to finish")
+            return
         window.i2c_connected = controller.connect_i2c()
 
     def dismiss_onboarding() -> None:
@@ -166,26 +278,34 @@ def main(argv: Optional[List[str]] = None) -> int:
     last_i2c_read: Optional[Tuple[int, bytes]] = None
 
     def read_spi() -> None:
-        nonlocal last_spi_read
         try:
             offset = parse_int(window.spi_offset)
             length = parse_int(window.spi_length, 256)
         except ValueError as exc:
             view.log(f"invalid number: {exc}")
             return
-        data = controller.spi_read(offset, length)
-        if data is None:
-            return
-        last_spi_read = (offset, data)
-        window.spi_read_bytes = len(data)
-        if not window.spi_output.strip():
-            window.spi_output = str(default_dump_path("spi"))
-        view.log(
-            f"read {len(data)} bytes ({human_size(len(data))}) at "
-            f"0x{offset:06x}; save to {window.spi_output}"
-        )
-        if len(data) <= 4096:
-            view.log(hex_dump(data, offset))
+
+        def work() -> None:
+            data = controller.spi_read(offset, length)
+            if data is None:
+                return
+
+            def done() -> None:
+                nonlocal last_spi_read
+                last_spi_read = (offset, data)
+                window.spi_read_bytes = len(data)
+                if not window.spi_output.strip():
+                    window.spi_output = str(default_dump_path("spi"))
+                view.log(
+                    f"read {len(data)} bytes ({human_size(len(data))}) at "
+                    f"0x{offset:06x}; save to {window.spi_output}"
+                )
+                if len(data) <= 4096:
+                    view.log(hex_dump(data, offset))
+
+            view.post(done)
+
+        run_task(work)
 
     def save_spi_read() -> None:
         if last_spi_read is None:
@@ -235,15 +355,23 @@ def main(argv: Optional[List[str]] = None) -> int:
         except ValueError as exc:
             view.log(f"invalid offset: {exc}")
             return
-        if controller.spi_erase_sector(offset):
-            view.log(f"sector at 0x{offset:06x} erased")
+
+        def work() -> None:
+            if controller.spi_erase_sector(offset):
+                view.post(lambda: view.log(f"sector at 0x{offset:06x} erased"))
+
+        run_task(work)
 
     def erase_chip() -> None:
         if not window.erase_armed:
             view.log("erase is not armed")
             return
-        if controller.spi_erase_chip():
-            view.log("chip erased")
+
+        def work() -> None:
+            if controller.spi_erase_chip():
+                view.post(lambda: view.log("chip erased"))
+
+        run_task(work)
 
     def write_spi() -> None:
         if not window.write_armed:
@@ -258,19 +386,23 @@ def main(argv: Optional[List[str]] = None) -> int:
         if not path:
             view.log("no input file selected")
             return
-        try:
-            data = Path(path).read_bytes()
-        except OSError as exc:
-            view.log(f"cannot read {path}: {exc}")
-            return
-        result = controller.spi_write(offset, data, verify=window.spi_verify)
-        if result is not None:
-            message = (
-                f"programmed {result.length} bytes at 0x{result.offset:06x}"
-            )
+        verify = window.spi_verify
+
+        def work() -> None:
+            try:
+                data = Path(path).read_bytes()
+            except OSError as exc:
+                view.post(lambda: view.log(f"cannot read {path}: {exc}"))
+                return
+            result = controller.spi_write(offset, data, verify=verify)
+            if result is None:
+                return
+            message = f"programmed {result.length} bytes at 0x{result.offset:06x}"
             if result.sha256:
                 message += f", verify OK (SHA-256 {result.sha256})"
-            view.log(message)
+            view.post(lambda: view.log(message))
+
+        run_task(work)
 
     window.read_spi = read_spi
     window.save_spi_read = save_spi_read
@@ -296,10 +428,14 @@ def main(argv: Optional[List[str]] = None) -> int:
         except ValueError as exc:
             view.log(f"invalid I2C parameter: {exc}")
             return
-        view.log("ACK" if controller.i2c_probe(addr) else "no device")
+
+        def work() -> None:
+            ack = controller.i2c_probe(addr)
+            view.post(lambda: view.log("ACK" if ack else "no device"))
+
+        run_task(work)
 
     def read_i2c() -> None:
-        nonlocal last_i2c_read
         try:
             addr, addr_bytes, page_size = i2c_params()
             offset = parse_int(window.i2c_offset)
@@ -307,21 +443,32 @@ def main(argv: Optional[List[str]] = None) -> int:
         except ValueError as exc:
             view.log(f"invalid I2C parameter: {exc}")
             return
-        data = controller.i2c_read(
-            addr, offset, length, addr_bytes=addr_bytes, page_size=page_size
-        )
-        if data is None:
-            return
-        last_i2c_read = (offset, data)
-        window.i2c_read_bytes = len(data)
-        if not window.i2c_output.strip():
-            window.i2c_output = str(default_dump_path("i2c", f"0x{addr:02x}"))
-        view.log(
-            f"read {len(data)} bytes ({human_size(len(data))}) at "
-            f"0x{offset:06x}; save to {window.i2c_output}"
-        )
-        if len(data) <= 4096:
-            view.log(hex_dump(data, offset))
+
+        def work() -> None:
+            data = controller.i2c_read(
+                addr, offset, length, addr_bytes=addr_bytes, page_size=page_size
+            )
+            if data is None:
+                return
+
+            def done() -> None:
+                nonlocal last_i2c_read
+                last_i2c_read = (offset, data)
+                window.i2c_read_bytes = len(data)
+                if not window.i2c_output.strip():
+                    window.i2c_output = str(
+                        default_dump_path("i2c", f"0x{addr:02x}")
+                    )
+                view.log(
+                    f"read {len(data)} bytes ({human_size(len(data))}) at "
+                    f"0x{offset:06x}; save to {window.i2c_output}"
+                )
+                if len(data) <= 4096:
+                    view.log(hex_dump(data, offset))
+
+            view.post(done)
+
+        run_task(work)
 
     def save_i2c_read() -> None:
         if last_i2c_read is None:
@@ -376,22 +523,28 @@ def main(argv: Optional[List[str]] = None) -> int:
         if not path:
             view.log("no I2C input file selected")
             return
-        try:
-            data = Path(path).read_bytes()
-        except OSError as exc:
-            view.log(f"cannot read {path}: {exc}")
-            return
-        result = controller.i2c_write(
-            addr, offset, data,
-            addr_bytes=addr_bytes,
-            page_size=page_size,
-            verify=window.i2c_verify,
-        )
-        if result is not None:
+        verify = window.i2c_verify
+
+        def work() -> None:
+            try:
+                data = Path(path).read_bytes()
+            except OSError as exc:
+                view.post(lambda: view.log(f"cannot read {path}: {exc}"))
+                return
+            result = controller.i2c_write(
+                addr, offset, data,
+                addr_bytes=addr_bytes,
+                page_size=page_size,
+                verify=verify,
+            )
+            if result is None:
+                return
             message = f"programmed {result.length} bytes at 0x{result.offset:06x}"
             if result.sha256:
                 message += f", verify OK (SHA-256 {result.sha256})"
-            view.log(message)
+            view.post(lambda: view.log(message))
+
+        run_task(work)
 
     window.probe_i2c = probe_i2c
     window.read_i2c = read_i2c
@@ -399,6 +552,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     window.browse_i2c_output = browse_i2c_output
     window.load_i2c_dump = load_i2c_dump
     window.write_i2c = write_i2c
+
+    drain_timer = slint.Timer()
+    drain_timer.start(
+        slint.TimerMode.Repeated, timedelta(milliseconds=100), view.drain
+    )
 
     view.log("YAFFlasher GUI ready")
     window.show_onboarding = onboarding_enabled()
