@@ -487,12 +487,12 @@ export component MainWindow inherits Window {
 
                 Card {
                     vertical-stretch: 1;
-                    min-height: 160px;
                     SectionTitle { text: "Activity"; }
                     TextEdit {
                         text: root.log-text;
                         read-only: true;
                         vertical-stretch: 1;
+                        min-height: 60px;
                     }
 
                     HorizontalBox {

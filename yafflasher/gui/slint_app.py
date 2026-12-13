@@ -294,10 +294,26 @@ def main(argv: Optional[List[str]] = None) -> int:
     view = SlintView(window)
     controller = FlasherController(on_event=view.handle)
     runner = TaskRunner(view.post)
+    dialog_runner = TaskRunner(view.post)
 
     def run_task(action: Callable[[], None]) -> None:
         if not runner.run(action):
             view.log("an operation is already running")
+
+    def choose_path(
+        picker: Callable[[str, object], Optional[Path]],
+        title: str,
+        suggestion: object,
+        on_done: Callable[[Optional[Path]], None],
+    ) -> None:
+        """Run a native file chooser without blocking the UI thread."""
+
+        def work() -> None:
+            picked = picker(title, suggestion)
+            view.post(lambda: on_done(picked))
+
+        if not dialog_runner.run(work):
+            view.log("a file chooser is already open")
 
     window.probe_spi = lambda: run_task(controller.spi_probe)
     window.scan_i2c = lambda: run_task(controller.i2c_scan)
@@ -365,37 +381,54 @@ def main(argv: Optional[List[str]] = None) -> int:
         offset, data = last_spi_read
         suggested = Path(window.spi_output) if window.spi_output.strip() else None
         fallback = suggested or default_dump_path("spi", f"0x{offset:06x}")
-        if has_file_dialog():
-            picked = pick_save_file("Save SPI dump", fallback)
+
+        def finish(picked: Optional[Path]) -> None:
             if picked is None:
-                view.log("save cancelled")
+                if has_file_dialog():
+                    view.log("save cancelled")
+                    return
+                picked = fallback
+            try:
+                picked.write_bytes(data)
+            except OSError as exc:
+                view.log(f"cannot write {picked}: {exc}")
                 return
-        else:
-            picked = fallback
-        try:
-            picked.write_bytes(data)
-        except OSError as exc:
-            view.log(f"cannot write {picked}: {exc}")
-            return
-        window.spi_output = str(picked)
-        view.log(f"saved {len(data)} bytes to {picked}")
+            window.spi_output = str(picked)
+            view.log(f"saved {len(data)} bytes to {picked}")
+
+        choose_path(pick_save_file, "Save SPI dump", fallback, finish)
 
     def browse_spi_output() -> None:
-        picked = pick_save_file(
-            "Choose where to save the SPI dump",
-            Path(window.spi_output) if window.spi_output.strip() else default_dump_path("spi"),
+        if not has_file_dialog():
+            view.log("no file chooser available; type a path instead")
+            return
+        suggested = (
+            Path(window.spi_output) if window.spi_output.strip()
+            else default_dump_path("spi")
         )
-        if picked is not None:
-            window.spi_output = str(picked)
+        def finish(picked: Optional[Path]) -> None:
+            if picked is not None:
+                window.spi_output = str(picked)
+
+        choose_path(
+            pick_save_file, "Choose where to save the SPI dump", suggested, finish
+        )
 
     def load_spi_dump() -> None:
-        picked = pick_open_file(
-            "Load SPI dump",
-            Path(window.spi_input).parent if window.spi_input.strip() else DEFAULT_DUMP_DIR,
+        if not has_file_dialog():
+            view.log("no file chooser available; type a path instead")
+            return
+        start = (
+            Path(window.spi_input).parent if window.spi_input.strip()
+            else DEFAULT_DUMP_DIR
         )
-        if picked is not None:
-            window.spi_input = str(picked)
-            view.log(f"loaded dump path {picked}")
+
+        def finish(picked: Optional[Path]) -> None:
+            if picked is not None:
+                window.spi_input = str(picked)
+                view.log(f"loaded dump path {picked}")
+
+        choose_path(pick_open_file, "Load SPI dump", start, finish)
 
     def erase_sector() -> None:
         if not window.erase_armed:
@@ -528,37 +561,58 @@ def main(argv: Optional[List[str]] = None) -> int:
         offset, data = last_i2c_read
         suggested = Path(window.i2c_output) if window.i2c_output.strip() else None
         fallback = suggested or default_dump_path("i2c", f"0x{offset:06x}")
-        if has_file_dialog():
-            picked = pick_save_file("Save EEPROM dump", fallback)
+
+        def finish(picked: Optional[Path]) -> None:
             if picked is None:
-                view.log("save cancelled")
+                if has_file_dialog():
+                    view.log("save cancelled")
+                    return
+                picked = fallback
+            try:
+                picked.write_bytes(data)
+            except OSError as exc:
+                view.log(f"cannot write {picked}: {exc}")
                 return
-        else:
-            picked = fallback
-        try:
-            picked.write_bytes(data)
-        except OSError as exc:
-            view.log(f"cannot write {picked}: {exc}")
-            return
-        window.i2c_output = str(picked)
-        view.log(f"saved {len(data)} bytes to {picked}")
+            window.i2c_output = str(picked)
+            view.log(f"saved {len(data)} bytes to {picked}")
+
+        choose_path(pick_save_file, "Save EEPROM dump", fallback, finish)
 
     def browse_i2c_output() -> None:
-        picked = pick_save_file(
-            "Choose where to save the EEPROM dump",
-            Path(window.i2c_output) if window.i2c_output.strip() else default_dump_path("i2c"),
+        if not has_file_dialog():
+            view.log("no file chooser available; type a path instead")
+            return
+        suggested = (
+            Path(window.i2c_output) if window.i2c_output.strip()
+            else default_dump_path("i2c")
         )
-        if picked is not None:
-            window.i2c_output = str(picked)
+
+        def finish(picked: Optional[Path]) -> None:
+            if picked is not None:
+                window.i2c_output = str(picked)
+
+        choose_path(
+            pick_save_file,
+            "Choose where to save the EEPROM dump",
+            suggested,
+            finish,
+        )
 
     def load_i2c_dump() -> None:
-        picked = pick_open_file(
-            "Load EEPROM dump",
-            Path(window.i2c_input).parent if window.i2c_input.strip() else DEFAULT_DUMP_DIR,
+        if not has_file_dialog():
+            view.log("no file chooser available; type a path instead")
+            return
+        start = (
+            Path(window.i2c_input).parent if window.i2c_input.strip()
+            else DEFAULT_DUMP_DIR
         )
-        if picked is not None:
-            window.i2c_input = str(picked)
-            view.log(f"loaded dump path {picked}")
+
+        def finish(picked: Optional[Path]) -> None:
+            if picked is not None:
+                window.i2c_input = str(picked)
+                view.log(f"loaded dump path {picked}")
+
+        choose_path(pick_open_file, "Load EEPROM dump", start, finish)
 
     def write_i2c() -> None:
         if not window.i2c_write_armed:
