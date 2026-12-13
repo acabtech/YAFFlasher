@@ -458,79 +458,98 @@ export component MainWindow inherits Window {
                 padding-right: 20px;
                 spacing: 14px;
 
-                HorizontalBox {
+                VerticalBox {
                     alignment: center;
-                    spacing: 12px;
-                    if root.wide-layout : Image {
-                        source: @image-url("logo.png");
-                        width: 84px;
-                        height: 84px;
-                        image-fit: contain;
-                    }
-                    if !root.wide-layout : Image {
-                        source: @image-url("logo.png");
-                        width: 48px;
-                        height: 48px;
-                        image-fit: contain;
-                    }
-                    if root.wide-layout : Image {
-                        source: @image-url("wordmark.png");
-                        width: 312px;
-                        height: 91px;
-                        image-fit: contain;
-                    }
-                    if !root.wide-layout : Image {
-                        source: @image-url("wordmark.png");
-                        width: 178px;
-                        height: 52px;
-                        image-fit: contain;
+
+                    HorizontalBox {
+                        alignment: center;
+                        spacing: 12px;
+                        if root.wide-layout : Image {
+                            source: @image-url("logo.png");
+                            width: 84px;
+                            height: 84px;
+                            image-fit: contain;
+                        }
+                        if !root.wide-layout : Image {
+                            source: @image-url("logo.png");
+                            width: 48px;
+                            height: 48px;
+                            image-fit: contain;
+                        }
+                        if root.wide-layout : Image {
+                            source: @image-url("wordmark.png");
+                            width: 312px;
+                            height: 91px;
+                            image-fit: contain;
+                        }
+                        if !root.wide-layout : Image {
+                            source: @image-url("wordmark.png");
+                            width: 178px;
+                            height: 52px;
+                            image-fit: contain;
+                        }
                     }
                 }
 
-                HorizontalBox {
+                VerticalBox {
                     horizontal-stretch: 1;
                     alignment: center;
-                    spacing: 10px;
 
-                    if root.wide-layout : Button {
-                        text: "SPI NOR flash";
-                        height: 34px;
-                        horizontal-stretch: 1;
-                        max-width: 735px;
-                        clicked => { root.current-tab = 0; }
-                    }
-                    if root.wide-layout : Button {
-                        text: "I2C EEPROM";
-                        height: 34px;
-                        horizontal-stretch: 1;
-                        max-width: 735px;
-                        clicked => { root.current-tab = 1; }
-                    }
-                }
+                    HorizontalBox {
+                        spacing: 8px;
 
-                Rectangle {
-                    width: 160px;
-                    height: 34px;
-                    border-radius: 17px;
-                    background: root.busy ? #f59e0b : #1e293b;
-                    border-width: 1px;
-                    border-color: root.busy ? #fbbf24 : #334155;
+                        Rectangle { horizontal-stretch: 1; background: transparent; }
 
-                    Text {
-                        text: root.status-text;
-                        color: root.busy ? #451a03 : #e2e8f0;
-                        font-size: 12px;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                        overflow: elide;
+                        if root.wide-layout : Button {
+                            text: "SPI NOR flash";
+                            height: 34px;
+                            horizontal-stretch: 1;
+                            max-width: 196px;
+                            clicked => { root.current-tab = 0; }
+                        }
+                        if root.wide-layout : Button {
+                            text: "I2C EEPROM";
+                            height: 34px;
+                            horizontal-stretch: 1;
+                            max-width: 196px;
+                            clicked => { root.current-tab = 1; }
+                        }
+
+                        Rectangle { horizontal-stretch: 1; background: transparent; }
                     }
                 }
 
-                Button {
-                    text: "Help";
-                    width: 84px;
-                    height: 34px;
-                    clicked => { root.open-onboarding(); }
+                VerticalBox {
+                    alignment: center;
+
+                    Rectangle {
+                        width: 160px;
+                        height: 34px;
+                        border-radius: 17px;
+                        background: root.busy ? #f59e0b : #1e293b;
+                        border-width: 1px;
+                        border-color: root.busy ? #fbbf24 : #334155;
+
+                        Text {
+                            text: root.status-text;
+                            color: root.busy ? #451a03 : #e2e8f0;
+                            font-size: 12px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                }
+
+                VerticalBox {
+                    alignment: center;
+
+                    Button {
+                        text: "Help";
+                        width: 84px;
+                        height: 34px;
+                        clicked => { root.open-onboarding(); }
+                    }
                 }
             }
         }
