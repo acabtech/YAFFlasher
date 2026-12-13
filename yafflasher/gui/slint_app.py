@@ -12,13 +12,17 @@ The view is intentionally thin: all hardware work goes through
 from __future__ import annotations
 
 import sys
+from datetime import datetime
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 from .controller import Event, EventKind, FlasherController
+from .dialogs import has_file_dialog, pick_open_file, pick_save_file
 from .settings import onboarding_enabled, set_onboarding_enabled
 
 UI_PATH = Path(__file__).resolve().parent / "ui" / "main.slint"
+
+DEFAULT_DUMP_DIR = Path.home() / "Downloads"
 
 _INSTALL_HINT = (
     "The Slint GUI extra is not installed.\n"
@@ -53,6 +57,29 @@ def hex_dump(data: bytes, offset: int = 0) -> str:
     return "\n".join(lines)
 
 
+def human_size(n: int) -> str:
+    """Format a byte count the way the chip database does."""
+    if n >= 1 << 20:
+        return f"{n / (1 << 20):g} MiB"
+    if n >= 1 << 10:
+        return f"{n / (1 << 10):g} KiB"
+    return f"{n} B"
+
+
+def default_dump_path(kind: str, detail: str = "",
+                      directory: Optional[Path] = None) -> Path:
+    """Pick a friendly default filename for a freshly read dump."""
+    base = directory or DEFAULT_DUMP_DIR
+    if not base.is_dir():
+        base = Path.home()
+    pieces = ["yafflasher", kind]
+    if detail:
+        pieces.append(detail)
+    pieces.append(datetime.now().strftime("%Y%m%d-%H%M%S"))
+    return base / ("-".join(pieces) + ".bin")
+
+
+
 class SlintView:
     """Translate controller events into Slint window properties."""
 
@@ -60,6 +87,7 @@ class SlintView:
         self.window = window
         self.max_log_lines = max_log_lines
         self._lines: List[str] = []
+        self._spi_capacity: Optional[int] = None
 
     def log(self, message: str) -> None:
         self._lines.append(message)
@@ -89,6 +117,15 @@ class SlintView:
                 f"{event.message} · {status}" if status else event.message
             )
             self.log(event.message)
+            chip = getattr(payload, "chip", None)
+            capacity = getattr(chip, "capacity_bytes", None)
+            if capacity and capacity != self._spi_capacity:
+                self._spi_capacity = capacity
+                self.window.spi_length = str(capacity)
+                self.log(
+                    f"read length set to {human_size(capacity)} "
+                    f"({capacity} bytes) from chip capacity"
+                )
         elif event.kind is EventKind.I2C_SCANNED:
             self.log(f"I2C scan: {event.message}")
         elif event.kind is EventKind.WRITE_DONE:
@@ -125,7 +162,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     window.open_onboarding = lambda: setattr(window, "show_onboarding", True)
     window.dismiss_error = lambda: setattr(window, "show_error", False)
 
+    last_spi_read: Optional[Tuple[int, bytes]] = None
+    last_i2c_read: Optional[Tuple[int, bytes]] = None
+
     def read_spi() -> None:
+        nonlocal last_spi_read
         try:
             offset = parse_int(window.spi_offset)
             length = parse_int(window.spi_length, 256)
@@ -135,16 +176,55 @@ def main(argv: Optional[List[str]] = None) -> int:
         data = controller.spi_read(offset, length)
         if data is None:
             return
-        path = window.spi_output.strip()
-        if path:
-            try:
-                Path(path).write_bytes(data)
-            except OSError as exc:
-                view.log(f"cannot write {path}: {exc}")
-                return
-            view.log(f"wrote {len(data)} bytes to {path}")
-        else:
+        last_spi_read = (offset, data)
+        window.spi_read_bytes = len(data)
+        if not window.spi_output.strip():
+            window.spi_output = str(default_dump_path("spi"))
+        view.log(
+            f"read {len(data)} bytes ({human_size(len(data))}) at "
+            f"0x{offset:06x}; save to {window.spi_output}"
+        )
+        if len(data) <= 4096:
             view.log(hex_dump(data, offset))
+
+    def save_spi_read() -> None:
+        if last_spi_read is None:
+            view.log("no SPI dump in memory; read the flash first")
+            return
+        offset, data = last_spi_read
+        suggested = Path(window.spi_output) if window.spi_output.strip() else None
+        fallback = suggested or default_dump_path("spi", f"0x{offset:06x}")
+        if has_file_dialog():
+            picked = pick_save_file("Save SPI dump", fallback)
+            if picked is None:
+                view.log("save cancelled")
+                return
+        else:
+            picked = fallback
+        try:
+            picked.write_bytes(data)
+        except OSError as exc:
+            view.log(f"cannot write {picked}: {exc}")
+            return
+        window.spi_output = str(picked)
+        view.log(f"saved {len(data)} bytes to {picked}")
+
+    def browse_spi_output() -> None:
+        picked = pick_save_file(
+            "Choose where to save the SPI dump",
+            Path(window.spi_output) if window.spi_output.strip() else default_dump_path("spi"),
+        )
+        if picked is not None:
+            window.spi_output = str(picked)
+
+    def load_spi_dump() -> None:
+        picked = pick_open_file(
+            "Load SPI dump",
+            Path(window.spi_input).parent if window.spi_input.strip() else DEFAULT_DUMP_DIR,
+        )
+        if picked is not None:
+            window.spi_input = str(picked)
+            view.log(f"loaded dump path {picked}")
 
     def erase_sector() -> None:
         if not window.erase_armed:
@@ -193,6 +273,9 @@ def main(argv: Optional[List[str]] = None) -> int:
             view.log(message)
 
     window.read_spi = read_spi
+    window.save_spi_read = save_spi_read
+    window.browse_spi_output = browse_spi_output
+    window.load_spi_dump = load_spi_dump
     window.write_spi = write_spi
     window.erase_spi_sector = erase_sector
     window.erase_spi_chip = erase_chip
@@ -216,6 +299,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         view.log("ACK" if controller.i2c_probe(addr) else "no device")
 
     def read_i2c() -> None:
+        nonlocal last_i2c_read
         try:
             addr, addr_bytes, page_size = i2c_params()
             offset = parse_int(window.i2c_offset)
@@ -228,16 +312,55 @@ def main(argv: Optional[List[str]] = None) -> int:
         )
         if data is None:
             return
-        path = window.i2c_output.strip()
-        if path:
-            try:
-                Path(path).write_bytes(data)
-            except OSError as exc:
-                view.log(f"cannot write {path}: {exc}")
-                return
-            view.log(f"wrote {len(data)} bytes to {path}")
-        else:
+        last_i2c_read = (offset, data)
+        window.i2c_read_bytes = len(data)
+        if not window.i2c_output.strip():
+            window.i2c_output = str(default_dump_path("i2c", f"0x{addr:02x}"))
+        view.log(
+            f"read {len(data)} bytes ({human_size(len(data))}) at "
+            f"0x{offset:06x}; save to {window.i2c_output}"
+        )
+        if len(data) <= 4096:
             view.log(hex_dump(data, offset))
+
+    def save_i2c_read() -> None:
+        if last_i2c_read is None:
+            view.log("no EEPROM dump in memory; read the EEPROM first")
+            return
+        offset, data = last_i2c_read
+        suggested = Path(window.i2c_output) if window.i2c_output.strip() else None
+        fallback = suggested or default_dump_path("i2c", f"0x{offset:06x}")
+        if has_file_dialog():
+            picked = pick_save_file("Save EEPROM dump", fallback)
+            if picked is None:
+                view.log("save cancelled")
+                return
+        else:
+            picked = fallback
+        try:
+            picked.write_bytes(data)
+        except OSError as exc:
+            view.log(f"cannot write {picked}: {exc}")
+            return
+        window.i2c_output = str(picked)
+        view.log(f"saved {len(data)} bytes to {picked}")
+
+    def browse_i2c_output() -> None:
+        picked = pick_save_file(
+            "Choose where to save the EEPROM dump",
+            Path(window.i2c_output) if window.i2c_output.strip() else default_dump_path("i2c"),
+        )
+        if picked is not None:
+            window.i2c_output = str(picked)
+
+    def load_i2c_dump() -> None:
+        picked = pick_open_file(
+            "Load EEPROM dump",
+            Path(window.i2c_input).parent if window.i2c_input.strip() else DEFAULT_DUMP_DIR,
+        )
+        if picked is not None:
+            window.i2c_input = str(picked)
+            view.log(f"loaded dump path {picked}")
 
     def write_i2c() -> None:
         if not window.i2c_write_armed:
@@ -272,6 +395,9 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     window.probe_i2c = probe_i2c
     window.read_i2c = read_i2c
+    window.save_i2c_read = save_i2c_read
+    window.browse_i2c_output = browse_i2c_output
+    window.load_i2c_dump = load_i2c_dump
     window.write_i2c = write_i2c
 
     view.log("YAFFlasher GUI ready")

@@ -63,6 +63,7 @@ export component MainWindow inherits Window {
     in-out property <string> spi-length: "256";
     in-out property <string> spi-output: "";
     in-out property <string> spi-input: "";
+    in-out property <int> spi-read-bytes: 0;
     in-out property <bool> spi-verify: true;
     in-out property <bool> erase-armed: false;
     in-out property <bool> write-armed: false;
@@ -74,6 +75,7 @@ export component MainWindow inherits Window {
     in-out property <string> i2c-page-size: "8";
     in-out property <string> i2c-input: "";
     in-out property <string> i2c-output: "";
+    in-out property <int> i2c-read-bytes: 0;
     in-out property <bool> i2c-verify: true;
     in-out property <bool> i2c-write-armed: false;
 
@@ -85,6 +87,9 @@ export component MainWindow inherits Window {
     callback connect-spi();
     callback probe-spi();
     callback read-spi();
+    callback save-spi-read();
+    callback browse-spi-output();
+    callback load-spi-dump();
     callback write-spi();
     callback erase-spi-sector();
     callback erase-spi-chip();
@@ -92,6 +97,9 @@ export component MainWindow inherits Window {
     callback scan-i2c();
     callback probe-i2c();
     callback read-i2c();
+    callback save-i2c-read();
+    callback browse-i2c-output();
+    callback load-i2c-dump();
     callback write-i2c();
     callback dismiss-onboarding();
     callback open-onboarding();
@@ -128,6 +136,8 @@ export component MainWindow inherits Window {
 
                 Button {
                     text: "Help";
+                    width: 84px;
+                    height: 34px;
                     clicked => { root.open-onboarding(); }
                 }
 
@@ -235,23 +245,42 @@ export component MainWindow inherits Window {
                                     }
                                 }
                                 FieldRow {
-                                    label: "Length";
+                                    label: "Length (auto from chip)";
                                     LineEdit {
                                         text: root.spi-length;
                                         edited => { root.spi-length = self.text; }
                                     }
                                 }
                                 FieldRow {
-                                    label: "Output file (blank = hex)";
+                                    label: "Save dump to";
                                     LineEdit {
                                         text: root.spi-output;
                                         edited => { root.spi-output = self.text; }
                                     }
+                                    Button {
+                                        text: "Browse…";
+                                        enabled: !root.busy;
+                                        clicked => { root.browse-spi-output(); }
+                                    }
                                 }
-                                Button {
-                                    text: "Read flash";
-                                    enabled: !root.busy && root.spi-connected;
-                                    clicked => { root.read-spi(); }
+                                HorizontalBox {
+                                    spacing: 8px;
+                                    Button {
+                                        text: "Read flash";
+                                        enabled: !root.busy && root.spi-connected;
+                                        clicked => { root.read-spi(); }
+                                    }
+                                    Button {
+                                        text: "Save dump…";
+                                        enabled: !root.busy && root.spi-read-bytes > 0;
+                                        clicked => { root.save-spi-read(); }
+                                    }
+                                    Text {
+                                        text: root.spi-read-bytes > 0 ? "\{root.spi-read-bytes} bytes in memory" : "No dump read yet";
+                                        color: #94a3b8;
+                                        font-size: 12px;
+                                        vertical-alignment: center;
+                                    }
                                 }
                             }
 
@@ -265,6 +294,11 @@ export component MainWindow inherits Window {
                                     LineEdit {
                                         text: root.spi-input;
                                         edited => { root.spi-input = self.text; }
+                                    }
+                                    Button {
+                                        text: "Load dump…";
+                                        enabled: !root.busy;
+                                        clicked => { root.load-spi-dump(); }
                                     }
                                 }
                                 HorizontalBox {
@@ -395,12 +429,22 @@ export component MainWindow inherits Window {
                                         text: root.i2c-input;
                                         edited => { root.i2c-input = self.text; }
                                     }
+                                    Button {
+                                        text: "Load dump…";
+                                        enabled: !root.busy;
+                                        clicked => { root.load-i2c-dump(); }
+                                    }
                                 }
                                 FieldRow {
                                     label: "Output file (blank = hex)";
                                     LineEdit {
                                         text: root.i2c-output;
                                         edited => { root.i2c-output = self.text; }
+                                    }
+                                    Button {
+                                        text: "Browse…";
+                                        enabled: !root.busy;
+                                        clicked => { root.browse-i2c-output(); }
                                     }
                                 }
                                 HorizontalBox {
@@ -410,6 +454,14 @@ export component MainWindow inherits Window {
                                         enabled: !root.busy && root.i2c-connected;
                                         clicked => { root.read-i2c(); }
                                     }
+                                    Button {
+                                        text: "Save dump…";
+                                        enabled: !root.busy && root.i2c-read-bytes > 0;
+                                        clicked => { root.save-i2c-read(); }
+                                    }
+                                }
+                                HorizontalBox {
+                                    spacing: 10px;
                                     CheckBox {
                                         text: "Verify after write";
                                         checked: root.i2c-verify;

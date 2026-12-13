@@ -10,7 +10,13 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from yafflasher.gui.controller import Event, EventKind  # noqa: E402
-from yafflasher.gui.slint_app import SlintView, hex_dump, parse_int  # noqa: E402
+from yafflasher.gui.slint_app import (  # noqa: E402
+    SlintView,
+    default_dump_path,
+    hex_dump,
+    human_size,
+    parse_int,
+)
 
 
 def fake_window() -> SimpleNamespace:
@@ -23,6 +29,8 @@ def fake_window() -> SimpleNamespace:
         busy=False,
         error_text="",
         show_error=False,
+        spi_length="256",
+        i2c_length="256",
     )
 
 
@@ -42,6 +50,18 @@ class HelperTests(unittest.TestCase):
         self.assertTrue(text.startswith("00000010"))
         self.assertIn("41 42 00", text)
         self.assertIn("|AB.|", text)
+
+    def test_human_size(self):
+        self.assertEqual(human_size(512), "512 B")
+        self.assertEqual(human_size(1024), "1 KiB")
+        self.assertEqual(human_size(1024 * 1024), "1 MiB")
+        self.assertEqual(human_size(2 * 1024 * 1024), "2 MiB")
+
+    def test_default_dump_path_uses_kind_and_extension(self):
+        path = default_dump_path("spi", "0x0", directory=Path("/tmp"))
+        self.assertEqual(path.parent, Path("/tmp"))
+        self.assertTrue(path.name.startswith("yafflasher-spi-0x0-"))
+        self.assertTrue(path.name.endswith(".bin"))
 
 
 class SlintViewTests(unittest.TestCase):
@@ -86,6 +106,28 @@ class SlintViewTests(unittest.TestCase):
         self.assertIn("chip: W25Q80", window.log_text)
         self.assertIn("status: 0x00 [ready]", window.device_text)
         self.assertIn("I2C scan: 0x50 0x51", window.log_text)
+
+    def test_probe_sets_read_length_from_chip_capacity(self):
+        window = fake_window()
+        view = SlintView(window)
+        payload = SimpleNamespace(
+            status_text="status: 0x00 [ready]",
+            chip=SimpleNamespace(capacity_bytes=1024 * 1024),
+        )
+        view.handle(Event(EventKind.SPI_PROBED, "chip: W25Q80", payload=payload))
+        self.assertEqual(window.spi_length, str(1024 * 1024))
+        self.assertIn("read length set to 1 MiB", window.log_text)
+
+    def test_probe_does_not_override_length_for_same_chip(self):
+        window = fake_window()
+        view = SlintView(window)
+        payload = SimpleNamespace(
+            status_text="", chip=SimpleNamespace(capacity_bytes=1024 * 1024)
+        )
+        view.handle(Event(EventKind.SPI_PROBED, "chip", payload=payload))
+        window.spi_length = "4096"
+        view.handle(Event(EventKind.SPI_PROBED, "chip", payload=payload))
+        self.assertEqual(window.spi_length, "4096")
 
 
 if __name__ == "__main__":
