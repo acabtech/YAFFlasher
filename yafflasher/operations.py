@@ -34,6 +34,14 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _human_bytes(n: int) -> str:
+    if n >= 1 << 20:
+        return f"{n / (1 << 20):g} MiB"
+    if n >= 1 << 10:
+        return f"{n / (1 << 10):g} KiB"
+    return f"{n} bytes"
+
+
 class OperationError(RuntimeError):
     """Base class for failures reported by the operation layer."""
 
@@ -185,7 +193,24 @@ class SpiService:
         self.flash.erase_chip(timeout=timeout)
 
     def write(self, offset: int, data: bytes, verify: bool = False,
-              progress: Optional[ProgressCallback] = None) -> WriteResult:
+              progress: Optional[ProgressCallback] = None,
+              allow_overflow: bool = False) -> WriteResult:
+        data = bytes(data)
+        if offset < 0:
+            raise OperationError("write offset must not be negative")
+        end = offset + len(data)
+        if end > 0x1000000:
+            raise OperationError(
+                f"write of {_human_bytes(len(data))} at 0x{offset:06x} "
+                f"ends at 0x{end:06x}, past the 24-bit (16 MiB) address space"
+            )
+        capacity = SpiNorID(self.flash.jedec_id().jedec).capacity_bytes
+        if not allow_overflow and capacity is not None and end > capacity:
+            raise OperationError(
+                f"write of {_human_bytes(len(data))} at 0x{offset:06x} "
+                f"ends at 0x{end:06x}, past the chip's "
+                f"{_human_bytes(capacity)}"
+            )
         cb = (lambda done, total: progress("write", done, total)) if progress else None
         self.flash.program(offset, data, verify=False, progress=cb)
         digest = None

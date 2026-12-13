@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from yafflasher.operations import (  # noqa: E402
     I2cService,
+    OperationError,
     SpiProbeResult,
     SpiService,
     VerifyError,
@@ -141,6 +142,30 @@ class SpiServiceTests(unittest.TestCase):
         spi = SpiService(spi_factory=lambda: fake).open()
         spi.close()
         self.assertTrue(fake.closed)
+
+    def test_write_past_chip_capacity_is_refused(self):
+        # JEDEC ef 40 14 is a 1 MiB W25Q80DV.
+        fake = FakeSPI()
+        with SpiService(spi_factory=lambda: fake) as spi:
+            with self.assertRaises(OperationError) as caught:
+                spi.write((1 << 20) - 8, b"0123456789abcdef")
+        self.assertIn("1 MiB", str(caught.exception))
+        self.assertEqual(len(fake.mem), 4096)  # nothing was programmed
+
+    def test_write_within_capacity_is_allowed(self):
+        fake = FakeSPI()
+        with SpiService(spi_factory=lambda: fake) as spi:
+            result = spi.write(16, b"hello", verify=True)
+        self.assertEqual(result.length, 5)
+        self.assertTrue(result.verified)
+
+    def test_write_overflow_can_be_forced(self):
+        fake = FakeSPI()
+        with SpiService(spi_factory=lambda: fake) as spi:
+            result = spi.write(
+                (1 << 20) - 8, b"0123456789abcdef", allow_overflow=True
+            )
+        self.assertEqual(result.length, 16)
 
 
 class I2cServiceTests(unittest.TestCase):

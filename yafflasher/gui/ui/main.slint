@@ -387,6 +387,8 @@ export component MainWindow inherits Window {
     in-out property <bool> onboarding-dont-show: false;
     in-out property <string> error-text: "";
     in-out property <bool> show-error: false;
+    in-out property <bool> show-confirm: false;
+    in-out property <string> confirm-text: "";
 
     callback connect-spi();
     callback probe-spi();
@@ -408,6 +410,8 @@ export component MainWindow inherits Window {
     callback dismiss-onboarding();
     callback open-onboarding();
     callback dismiss-error();
+    callback confirm-accept();
+    callback confirm-cancel();
 
     VerticalBox {
         // ---- header -------------------------------------------------
@@ -793,6 +797,59 @@ export component MainWindow inherits Window {
                     Button {
                         text: "Get started";
                         clicked => { root.dismiss-onboarding(); }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- confirmation overlay ---------------------------------------
+    if root.show-confirm : Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        background: #020617cc;
+
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 520px;
+            height: 210px;
+            border-radius: 16px;
+            background: #111827;
+            border-width: 1px;
+            border-color: #7f1d1d;
+
+            VerticalBox {
+                padding: 22px;
+                spacing: 12px;
+
+                Text {
+                    text: "Confirm write";
+                    color: #fecaca;
+                    font-size: 19px;
+                    font-weight: 700;
+                }
+                Text {
+                    text: root.confirm-text;
+                    color: #cbd5e1;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                }
+
+                Rectangle { vertical-stretch: 1; background: transparent; }
+
+                HorizontalBox {
+                    spacing: 8px;
+                    Rectangle { horizontal-stretch: 1; background: transparent; }
+                    Button {
+                        text: "Cancel";
+                        clicked => { root.confirm-cancel(); }
+                    }
+                    Button {
+                        text: "Write anyway";
+                        clicked => { root.confirm-accept(); }
                     }
                 }
             }

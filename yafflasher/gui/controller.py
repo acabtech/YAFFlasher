@@ -180,14 +180,17 @@ class FlasherController:
             )
         )
 
-    def spi_write(self, offset: int, data: bytes, verify: bool = True) -> Optional[WriteResult]:
+    def spi_write(self, offset: int, data: bytes, verify: bool = True,
+                  allow_overflow: bool = False) -> Optional[WriteResult]:
         if self._spi is None:
             self._emit(EventKind.ERROR, "SPI not connected")
             return None
         result = self._run(
             "write",
             lambda: self._spi.write(
-                offset, data, verify=verify, progress=self._progress("write")
+                offset, data, verify=verify,
+                progress=self._progress("write"),
+                allow_overflow=allow_overflow,
             ),
         )
         if isinstance(result, WriteResult):

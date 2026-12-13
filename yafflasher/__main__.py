@@ -11,6 +11,7 @@ from . import __version__
 from .i2c import CH341I2C, SPEEDS
 from .operations import (
     I2cService,
+    OperationError,
     SpiService,
     VerifyError,
     verify_readback,
@@ -140,7 +141,10 @@ def main(argv: list[str] | None = None) -> int:
             elif args.command == "write":
                 with open(args.input, "rb") as f:
                     data = f.read()
-                result = spi.write(args.offset, data, verify=args.verify)
+                try:
+                    result = spi.write(args.offset, data, verify=args.verify)
+                except OperationError as exc:
+                    sys.exit(f"write refused: {exc}")
                 msg = f"programmed {result.length} bytes at 0x{result.offset:06x}"
                 if result.sha256:
                     msg += f", verify OK (SHA-256 {result.sha256})"

@@ -108,6 +108,11 @@ class SlintView:
 
     PROGRESS_INTERVAL = 5.0
 
+    @property
+    def spi_capacity(self) -> Optional[int]:
+        """Capacity reported by the last SPI probe, if any."""
+        return self._spi_capacity
+
     def __init__(self, window: object, max_log_lines: int = 200) -> None:
         self.window = window
         self.max_log_lines = max_log_lines
@@ -457,6 +462,23 @@ def main(argv: Optional[List[str]] = None) -> int:
 
         run_task(work)
 
+    pending_write: List[Tuple[int, bytes, bool]] = []
+
+    def start_write(offset: int, data: bytes, verify: bool,
+                    allow_overflow: bool = False) -> None:
+        def work() -> None:
+            result = controller.spi_write(
+                offset, data, verify=verify, allow_overflow=allow_overflow
+            )
+            if result is None:
+                return
+            message = f"programmed {result.length} bytes at 0x{result.offset:06x}"
+            if result.sha256:
+                message += f", verify OK (SHA-256 {result.sha256})"
+            view.post(lambda: view.log(message))
+
+        run_task(work)
+
     def write_spi() -> None:
         if not window.write_armed:
             view.log("write is not armed")
@@ -472,22 +494,55 @@ def main(argv: Optional[List[str]] = None) -> int:
             return
         verify = window.spi_verify
 
+        def after_read(data: bytes) -> None:
+            capacity = view.spi_capacity
+            if capacity is None:
+                probe = controller.spi_probe()
+                if probe is not None:
+                    capacity = probe.chip.capacity_bytes
+            end = offset + len(data)
+            if capacity is not None and end > capacity:
+                pending_write[:] = [(offset, data, verify)]
+                window.confirm_text = (
+                    f"The input file is {human_size(len(data))}, but the detected "
+                    f"flash is only {human_size(capacity)}. Data past the end of "
+                    "the chip wraps around and overwrites the start, and read-back "
+                    "verification cannot detect that. Write anyway?"
+                )
+                window.show_confirm = True
+                return
+            start_write(offset, data, verify)
+
         def work() -> None:
             try:
                 data = Path(path).read_bytes()
             except OSError as exc:
                 view.post(lambda: view.log(f"cannot read {path}: {exc}"))
                 return
-            result = controller.spi_write(offset, data, verify=verify)
-            if result is None:
-                return
-            message = f"programmed {result.length} bytes at 0x{result.offset:06x}"
-            if result.sha256:
-                message += f", verify OK (SHA-256 {result.sha256})"
-            view.post(lambda: view.log(message))
+            view.post(lambda: after_read(data))
 
-        run_task(work)
+        if not dialog_runner.run(work):
+            view.log("wait for the current file operation to finish")
 
+    def confirm_write() -> None:
+        window.show_confirm = False
+        if not pending_write:
+            return
+        offset, data, verify = pending_write.pop()
+        view.log(
+            "WARNING: writing past the detected chip size; verify cannot "
+            "detect wrap-around"
+        )
+        start_write(offset, data, verify, allow_overflow=True)
+
+    def cancel_write() -> None:
+        window.show_confirm = False
+        if pending_write:
+            pending_write.clear()
+            view.log("write cancelled")
+
+    window.confirm_accept = confirm_write
+    window.confirm_cancel = cancel_write
     window.read_spi = read_spi
     window.save_spi_read = save_spi_read
     window.browse_spi_output = browse_spi_output
