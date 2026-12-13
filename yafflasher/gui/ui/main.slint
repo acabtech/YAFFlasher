@@ -449,7 +449,7 @@ export component MainWindow inherits Window {
     VerticalBox {
         // ---- header -------------------------------------------------
         Rectangle {
-            height: 64px;
+            height: 104px;
             background: #0b1220;
 
             HorizontalBox {
@@ -461,13 +461,25 @@ export component MainWindow inherits Window {
                 HorizontalBox {
                     alignment: center;
                     spacing: 12px;
-                    Image {
+                    if root.wide-layout : Image {
+                        source: @image-url("logo.png");
+                        width: 84px;
+                        height: 84px;
+                        image-fit: contain;
+                    }
+                    if !root.wide-layout : Image {
                         source: @image-url("logo.png");
                         width: 48px;
                         height: 48px;
                         image-fit: contain;
                     }
-                    Image {
+                    if root.wide-layout : Image {
+                        source: @image-url("wordmark.png");
+                        width: 312px;
+                        height: 91px;
+                        image-fit: contain;
+                    }
+                    if !root.wide-layout : Image {
                         source: @image-url("wordmark.png");
                         width: 178px;
                         height: 52px;
@@ -484,14 +496,14 @@ export component MainWindow inherits Window {
                         text: "SPI NOR flash";
                         height: 34px;
                         horizontal-stretch: 1;
-                        max-width: 420px;
+                        max-width: 735px;
                         clicked => { root.current-tab = 0; }
                     }
                     if root.wide-layout : Button {
                         text: "I2C EEPROM";
                         height: 34px;
                         horizontal-stretch: 1;
-                        max-width: 420px;
+                        max-width: 735px;
                         clicked => { root.current-tab = 1; }
                     }
                 }
