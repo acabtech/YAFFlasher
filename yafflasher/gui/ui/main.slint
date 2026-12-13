@@ -7,15 +7,15 @@ component Card inherits Rectangle {
     border-color: #334155;
 
     VerticalBox {
-        padding: 14px;
-        spacing: 10px;
+        padding: 10px;
+        spacing: 6px;
         @children
     }
 }
 
 component SectionTitle inherits Text {
     color: #e2e8f0;
-    font-size: 15px;
+    font-size: 14px;
     font-weight: 700;
 }
 
@@ -27,10 +27,10 @@ component Hint inherits Text {
 
 component FieldRow inherits HorizontalBox {
     in property <string> label: "";
-    spacing: 10px;
+    spacing: 8px;
 
     Text {
-        width: 190px;
+        width: 150px;
         text: root.label;
         vertical-alignment: center;
         color: #cbd5e1;
@@ -56,6 +56,7 @@ export component MainWindow inherits Window {
     in-out property <int> progress-value: 0;
     in-out property <int> progress-max: 100;
     in-out property <string> progress-text: "";
+    in-out property <int> current-tab: 0;
     in-out property <bool> busy: false;
     in-out property <bool> spi-connected: false;
     in-out property <bool> i2c-connected: false;
@@ -109,7 +110,7 @@ export component MainWindow inherits Window {
     VerticalBox {
         // ---- header -------------------------------------------------
         Rectangle {
-            height: 76px;
+            height: 64px;
             background: #0b1220;
 
             HorizontalBox {
@@ -194,19 +195,24 @@ export component MainWindow inherits Window {
             horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
 
             VerticalBox {
-                padding: 16px;
-                spacing: 12px;
+                padding: 10px;
+                spacing: 8px;
 
-                TabWidget {
-                    min-height: 280px;
+                HorizontalBox {
+                    spacing: 8px;
+                    Button {
+                        text: "SPI NOR flash";
+                        clicked => { root.current-tab = 0; }
+                    }
+                    Button {
+                        text: "I2C EEPROM";
+                        clicked => { root.current-tab = 1; }
+                    }
+                }
 
-                Tab {
-                    title: "SPI NOR flash";
-
-                    ScrollView {
-                        VerticalBox {
-                            padding: 10px;
-                            spacing: 10px;
+                if root.current-tab == 0 : VerticalBox {
+                            padding: 6px;
+                            spacing: 8px;
 
                             Card {
                                 SectionTitle { text: "Device"; }
@@ -344,17 +350,11 @@ export component MainWindow inherits Window {
                                     }
                                 }
                             }
-                        }
-                    }
                 }
 
-                Tab {
-                    title: "I2C EEPROM";
-
-                    ScrollView {
-                        VerticalBox {
-                            padding: 10px;
-                            spacing: 10px;
+                if root.current-tab == 1 : VerticalBox {
+                    padding: 6px;
+                    spacing: 8px;
 
                             Card {
                                 SectionTitle { text: "Bus"; }
@@ -478,10 +478,7 @@ export component MainWindow inherits Window {
                                     }
                                 }
                             }
-                        }
-                    }
                 }
-            }
 
                 Card {
                     SectionTitle { text: "Activity"; }
