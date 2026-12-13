@@ -85,8 +85,18 @@ class SlintViewTests(unittest.TestCase):
         view = SlintView(window)
         view.handle(Event(EventKind.PROGRESS, "read", done=10, total=0))
         self.assertEqual(window.progress_value, 10)
-        self.assertEqual(window.progress_max, 1)
+        self.assertEqual(window.progress_max, 10)
         self.assertIn("0%", window.progress_text)
+        self.assertNotIn("done", window.progress_text)
+
+    def test_single_chunk_completion_still_reports_done(self):
+        window = fake_window()
+        view = SlintView(window)
+        with patch("yafflasher.gui.slint_app.time.monotonic", return_value=100.0):
+            view.handle(Event(EventKind.BUSY, "read"))
+            view.handle(Event(EventKind.PROGRESS, "read", done=4096, total=4096))
+        self.assertIn("100%", window.progress_text)
+        self.assertIn("done in", window.progress_text)
 
     def test_idle_clears_progress_text_without_progress(self):
         window = fake_window()

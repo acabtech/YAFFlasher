@@ -194,7 +194,7 @@ class SlintView:
     def _apply_progress(self, event: Event) -> None:
         total = max(event.total, 1)
         self.window.progress_value = event.done
-        self.window.progress_max = total
+        self.window.progress_max = max(event.total, event.done, 1)
 
         now = time.monotonic()
         pct = (
@@ -207,35 +207,39 @@ class SlintView:
             or label != self._progress_label
             or event.done < self._progress_last_done
         )
+        finished = event.total > 0 and event.done >= event.total
         if new_phase:
             self._progress_label = label
             self._progress_started = now
             self._progress_last = now
             self._progress_last_done = event.done
-            self.window.progress_text = (
-                f"{label} · {human_size(event.done)} / "
-                f"{human_size(event.total)} · {pct:.0f}%"
-            )
-            return
+            if not finished:
+                self.window.progress_text = (
+                    f"{label} · {human_size(event.done)} / "
+                    f"{human_size(event.total)} · {pct:.0f}%"
+                )
+                return
 
         self._progress_last_done = event.done
-        finished = event.done >= event.total
         if not finished and now - self._progress_last < self.PROGRESS_INTERVAL:
             return
 
         elapsed = now - self._progress_started
         speed = event.done / elapsed if elapsed > 0 else 0.0
         self._progress_last = now
-        text = (
-            f"{label} · {human_size(event.done)} / {human_size(event.total)} · "
-            f"{pct:.0f}% · {speed / 1000.0:.1f} kB/s"
-        )
+        parts = [
+            f"{label} · {human_size(event.done)} / {human_size(event.total)}",
+            f"{pct:.0f}%",
+        ]
+        if elapsed >= 0.05:
+            parts.append(f"{speed / 1000.0:.1f} kB/s")
         if finished:
-            text += f" · done in {format_duration(elapsed)}"
+            parts.append(f"done in {format_duration(elapsed)}")
         else:
             remaining = max(event.total - event.done, 0)
             if speed > 0:
-                text += f" · ETA {format_duration(remaining / speed)}"
+                parts.append(f"ETA {format_duration(remaining / speed)}")
+        text = " · ".join(parts)
         self.window.progress_text = text
         if not finished:
             self.log(text)
