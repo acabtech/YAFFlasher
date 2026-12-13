@@ -79,20 +79,23 @@ component SpiReadCard inherits Card {
     callback read();
     callback save();
 
-    SectionTitle { text: "Read"; }
+    SectionTitle { text: "Read"; vertical-stretch: 0; }
     FieldRow {
+        vertical-stretch: 0;
         label: "Offset";
         TextField {
             text <=> root.offset;
         }
     }
     FieldRow {
+        vertical-stretch: 0;
         label: "Length (auto from chip)";
         TextField {
             text <=> root.length;
         }
     }
     FieldRow {
+        vertical-stretch: 0;
         label: "Save dump to";
         TextField {
             text <=> root.output;
@@ -103,7 +106,14 @@ component SpiReadCard inherits Card {
             clicked => { root.browse-output(); }
         }
     }
+    // Absorb the extra height when this card is stretched to match Write/Erase.
+    Rectangle {
+        vertical-stretch: 1;
+        background: transparent;
+    }
     HorizontalBox {
+        vertical-stretch: 0;
+        height: 34px;
         spacing: 8px;
         Button {
             text: "Read flash";
