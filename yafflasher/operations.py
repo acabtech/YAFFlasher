@@ -190,8 +190,10 @@ class SpiService:
         self.flash.program(offset, data, verify=False, progress=cb)
         digest = None
         if verify:
-            vcb = (lambda done, total: progress("verify", done, total)
-                   ) if progress else None
+            vcb = (
+                (lambda done, total: progress("verify", done, total))
+                if progress else None
+            )
             digest = verify_readback(
                 self.flash.read, offset, data, progress=vcb
             )
@@ -275,8 +277,10 @@ class I2cService:
         eeprom.write(offset, data, verify=False, progress=cb)
         digest = None
         if verify:
-            vcb = (lambda done, total: progress("verify", done, total)
-                   ) if progress else None
+            vcb = (
+                (lambda done, total: progress("verify", done, total))
+                if progress else None
+            )
             digest = verify_readback(
                 eeprom.read, offset, data, progress=vcb
             )

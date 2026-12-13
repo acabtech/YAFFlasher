@@ -116,7 +116,6 @@ class SlintView:
         self._pending: "queue.Queue[Callable[[], None]]" = queue.Queue()
         self._progress_started: Optional[float] = None
         self._progress_last = 0.0
-        self._progress_base = 0
         self._progress_label = ""
         self._progress_last_done = 0
 
@@ -157,7 +156,6 @@ class SlintView:
             self.window.status_text = event.message
             self._progress_started = None
             self._progress_last = 0.0
-            self._progress_base = 0
             self._progress_label = event.message
             self._progress_last_done = 0
             self.window.progress_value = 0
@@ -166,6 +164,10 @@ class SlintView:
         elif event.kind is EventKind.IDLE:
             self.window.busy = False
             self.window.status_text = "Ready"
+            if self._progress_started is None:
+                # probe/erase and other steps without byte progress
+                self.window.progress_value = 0
+                self.window.progress_text = ""
         elif event.kind is EventKind.PROGRESS:
             self._apply_progress(event)
         elif event.kind is EventKind.SPI_PROBED:
@@ -195,7 +197,10 @@ class SlintView:
         self.window.progress_max = total
 
         now = time.monotonic()
-        pct = min(100.0, 100.0 * event.done / total)
+        pct = (
+            min(100.0, 100.0 * event.done / total)
+            if event.total > 0 else 0.0
+        )
         label = event.message or "working"
         new_phase = (
             self._progress_started is None
@@ -206,7 +211,6 @@ class SlintView:
             self._progress_label = label
             self._progress_started = now
             self._progress_last = now
-            self._progress_base = 0
             self._progress_last_done = event.done
             self.window.progress_text = (
                 f"{label} · {human_size(event.done)} / "
@@ -220,8 +224,7 @@ class SlintView:
             return
 
         elapsed = now - self._progress_started
-        moved = event.done - self._progress_base
-        speed = moved / elapsed if elapsed > 0 else 0.0
+        speed = event.done / elapsed if elapsed > 0 else 0.0
         self._progress_last = now
         text = (
             f"{label} · {human_size(event.done)} / {human_size(event.total)} · "
