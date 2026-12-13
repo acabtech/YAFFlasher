@@ -2,6 +2,19 @@
 
 All notable changes to this project are documented here.
 
+## [0.1.2] - 2026-12-13
+
+Patch release adding the on-hardware release test.
+
+### Added
+- Skippable on-hardware release test (`make e2e`) that probes the 1 MiB
+  SPI NOR test chip, erases it, checks the blank state, and flashes the
+  release image with verify enabled. It skips when the local test image,
+  the CH341, or the chip is absent.
+- Optional pacing for the release test: `YAFFLASER_E2E_RATE_KIB` sets an
+  effective hardware rate (verified at ~60 KiB/s), and
+  `YAFFLASER_E2E_THROTTLE` keeps the half/quarter-speed form.
+
 ## [0.1.1] - 2026-12-13
 
 First tagged release of the flasher and Slint GUI (see

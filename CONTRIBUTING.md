@@ -14,6 +14,25 @@ python3 -m unittest discover -s tests -v
 No hardware is needed to run the test suite; the encoder and command-framing
 tests use fake transports.
 
+## On-hardware release test
+
+Before tagging a release, run the destructive end-to-end test on a seated
+1 MiB SPI NOR test chip and a CH341 programmer:
+
+```bash
+sudo -E make e2e
+```
+
+It probes the chip (must report 1 MiB), erases the whole chip, checks that
+it reads back blank, then flashes the release image with verify enabled. The
+test image is not committed; put it at
+`tests/assets/yafflasher-spi-20261213-125916.bin` (gitignored) or point
+`YAFFLASER_E2E_IMAGE` at another 1 MiB dump. To pace the hardware work,
+set `YAFFLASER_E2E_RATE_KIB=60` (about 60 KiB/s) or
+`YAFFLASER_E2E_THROTTLE=2` / `4` for half / quarter speed. Without the
+image, the hardware, or `YAFFLASER_E2E=1`, the test skips instead of
+failing.
+
 ## Areas that need work
 
 - Validate the I2C EEPROM backend against a real 24-series chip

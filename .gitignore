@@ -19,6 +19,8 @@ venv/
 *.bin
 *.rom
 *.hex
+# Local on-hardware release image (see CONTRIBUTING.md).
+tests/assets/
 !tests/fixtures/*
 # Official 1 MiB end-to-end benchmark image (see benchmarks/README.md).
 !benchmarks/test-rom-1m.bin
