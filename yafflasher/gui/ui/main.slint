@@ -40,6 +40,110 @@ component FieldRow inherits HorizontalBox {
     @children
 }
 
+component SpiReadCard inherits Card {
+    in-out property <string> offset;
+    in-out property <string> length;
+    in-out property <string> output;
+    in property <bool> connected;
+    in property <bool> busy;
+    in property <int> read-bytes;
+    callback browse-output();
+    callback read();
+    callback save();
+
+    SectionTitle { text: "Read"; }
+    FieldRow {
+        label: "Offset";
+        LineEdit {
+            text: root.offset;
+            edited => { root.offset = self.text; }
+        }
+    }
+    FieldRow {
+        label: "Length (auto from chip)";
+        LineEdit {
+            text: root.length;
+            edited => { root.length = self.text; }
+        }
+    }
+    FieldRow {
+        label: "Save dump to";
+        LineEdit {
+            text: root.output;
+            edited => { root.output = self.text; }
+        }
+        Button {
+            text: "Browse…";
+            enabled: !root.busy;
+            clicked => { root.browse-output(); }
+        }
+    }
+    HorizontalBox {
+        spacing: 8px;
+        Button {
+            text: "Read flash";
+            enabled: !root.busy && root.connected;
+            clicked => { root.read(); }
+        }
+        Button {
+            text: "Save dump…";
+            enabled: !root.busy && root.read-bytes > 0;
+            clicked => { root.save(); }
+        }
+        Text {
+            text: root.read-bytes > 0 ? "\{root.read-bytes} bytes in memory" : "No dump read yet";
+            color: #94a3b8;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component SpiWriteCard inherits Card {
+    in-out property <string> input;
+    in-out property <bool> verify;
+    in-out property <bool> armed;
+    in property <bool> connected;
+    in property <bool> busy;
+    callback load-dump();
+    callback write();
+
+    SectionTitle { text: "Write"; }
+    Hint {
+        text: "Always read a backup first. Write is disabled until you arm it explicitly.";
+    }
+    FieldRow {
+        label: "Input file";
+        LineEdit {
+            text: root.input;
+            edited => { root.input = self.text; }
+        }
+        Button {
+            text: "Load dump…";
+            enabled: !root.busy;
+            clicked => { root.load-dump(); }
+        }
+    }
+    HorizontalBox {
+        spacing: 10px;
+        CheckBox {
+            text: "Verify after write";
+            checked: root.verify;
+            toggled => { root.verify = self.checked; }
+        }
+        CheckBox {
+            text: "Arm write";
+            checked: root.armed;
+            toggled => { root.armed = self.checked; }
+        }
+        Button {
+            text: "Write flash";
+            enabled: !root.busy && root.connected && root.armed;
+            clicked => { root.write(); }
+        }
+    }
+}
+
 export component MainWindow inherits Window {
     title: "YAFFlasher";
     preferred-width: 980px;
@@ -57,6 +161,8 @@ export component MainWindow inherits Window {
     in-out property <int> progress-max: 100;
     in-out property <string> progress-text: "";
     in-out property <int> current-tab: 0;
+    // Two columns only when the window is at least 12:9 wide.
+    property <bool> wide-layout: root.width * 9 >= root.height * 12;
     in-out property <bool> busy: false;
     in-out property <bool> spi-connected: false;
     in-out property <bool> i2c-connected: false;
@@ -240,89 +346,50 @@ export component MainWindow inherits Window {
                                 }
                             }
 
-                            Card {
-                                SectionTitle { text: "Read"; }
-                                FieldRow {
-                                    label: "Offset";
-                                    LineEdit {
-                                        text: root.spi-offset;
-                                        edited => { root.spi-offset = self.text; }
-                                    }
+                            if root.wide-layout : HorizontalBox {
+                                spacing: 8px;
+                                SpiReadCard {
+                                    offset <=> root.spi-offset;
+                                    length <=> root.spi-length;
+                                    output <=> root.spi-output;
+                                    connected: root.spi-connected;
+                                    busy: root.busy;
+                                    read-bytes: root.spi-read-bytes;
+                                    browse-output => { root.browse-spi-output(); }
+                                    read => { root.read-spi(); }
+                                    save => { root.save-spi-read(); }
                                 }
-                                FieldRow {
-                                    label: "Length (auto from chip)";
-                                    LineEdit {
-                                        text: root.spi-length;
-                                        edited => { root.spi-length = self.text; }
-                                    }
-                                }
-                                FieldRow {
-                                    label: "Save dump to";
-                                    LineEdit {
-                                        text: root.spi-output;
-                                        edited => { root.spi-output = self.text; }
-                                    }
-                                    Button {
-                                        text: "Browse…";
-                                        enabled: !root.busy;
-                                        clicked => { root.browse-spi-output(); }
-                                    }
-                                }
-                                HorizontalBox {
-                                    spacing: 8px;
-                                    Button {
-                                        text: "Read flash";
-                                        enabled: !root.busy && root.spi-connected;
-                                        clicked => { root.read-spi(); }
-                                    }
-                                    Button {
-                                        text: "Save dump…";
-                                        enabled: !root.busy && root.spi-read-bytes > 0;
-                                        clicked => { root.save-spi-read(); }
-                                    }
-                                    Text {
-                                        text: root.spi-read-bytes > 0 ? "\{root.spi-read-bytes} bytes in memory" : "No dump read yet";
-                                        color: #94a3b8;
-                                        font-size: 12px;
-                                        vertical-alignment: center;
-                                    }
+                                SpiWriteCard {
+                                    input <=> root.spi-input;
+                                    verify <=> root.spi-verify;
+                                    armed <=> root.write-armed;
+                                    connected: root.spi-connected;
+                                    busy: root.busy;
+                                    load-dump => { root.load-spi-dump(); }
+                                    write => { root.write-spi(); }
                                 }
                             }
-
-                            Card {
-                                SectionTitle { text: "Write"; }
-                                Hint {
-                                    text: "Always read a backup first. Write is disabled until you arm it explicitly.";
+                            if !root.wide-layout : VerticalBox {
+                                spacing: 8px;
+                                SpiReadCard {
+                                    offset <=> root.spi-offset;
+                                    length <=> root.spi-length;
+                                    output <=> root.spi-output;
+                                    connected: root.spi-connected;
+                                    busy: root.busy;
+                                    read-bytes: root.spi-read-bytes;
+                                    browse-output => { root.browse-spi-output(); }
+                                    read => { root.read-spi(); }
+                                    save => { root.save-spi-read(); }
                                 }
-                                FieldRow {
-                                    label: "Input file";
-                                    LineEdit {
-                                        text: root.spi-input;
-                                        edited => { root.spi-input = self.text; }
-                                    }
-                                    Button {
-                                        text: "Load dump…";
-                                        enabled: !root.busy;
-                                        clicked => { root.load-spi-dump(); }
-                                    }
-                                }
-                                HorizontalBox {
-                                    spacing: 10px;
-                                    CheckBox {
-                                        text: "Verify after write";
-                                        checked: root.spi-verify;
-                                        toggled => { root.spi-verify = self.checked; }
-                                    }
-                                    CheckBox {
-                                        text: "Arm write";
-                                        checked: root.write-armed;
-                                        toggled => { root.write-armed = self.checked; }
-                                    }
-                                    Button {
-                                        text: "Write flash";
-                                        enabled: !root.busy && root.spi-connected && root.write-armed;
-                                        clicked => { root.write-spi(); }
-                                    }
+                                SpiWriteCard {
+                                    input <=> root.spi-input;
+                                    verify <=> root.spi-verify;
+                                    armed <=> root.write-armed;
+                                    connected: root.spi-connected;
+                                    busy: root.busy;
+                                    load-dump => { root.load-spi-dump(); }
+                                    write => { root.write-spi(); }
                                 }
                             }
 
