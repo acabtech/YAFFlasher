@@ -1,4 +1,4 @@
-import { Button, CheckBox, HorizontalBox, LineEdit, Palette, ScrollView, TabWidget, TextEdit, VerticalBox } from "std-widgets.slint";
+import { Button, CheckBox, HorizontalBox, Palette, ScrollView, TextEdit, VerticalBox } from "std-widgets.slint";
 
 component Card inherits Rectangle {
     background: #111827;
@@ -40,6 +40,34 @@ component FieldRow inherits HorizontalBox {
     @children
 }
 
+// One text field style for the whole app, so focused and unfocused fields
+// look the same instead of switching to the active-control color.
+component TextField inherits Rectangle {
+    in-out property <string> text;
+    in property <bool> enabled: true;
+
+    height: 32px;
+    horizontal-stretch: 1;
+    border-radius: 4px;
+    background: #1f2634;
+    border-width: 1px;
+    border-color: input.has-focus ? #3b82f6 : #313744;
+
+    input := TextInput {
+        x: 12px;
+        y: 0;
+        width: parent.width - 24px;
+        height: parent.height;
+        enabled: root.enabled;
+        color: #e2e8f0;
+        font-size: 14px;
+        vertical-alignment: center;
+        single-line: true;
+        text: root.text;
+        edited => { root.text = self.text; }
+    }
+}
+
 component SpiReadCard inherits Card {
     in-out property <string> offset;
     in-out property <string> length;
@@ -54,23 +82,20 @@ component SpiReadCard inherits Card {
     SectionTitle { text: "Read"; }
     FieldRow {
         label: "Offset";
-        LineEdit {
-            text: root.offset;
-            edited => { root.offset = self.text; }
+        TextField {
+            text <=> root.offset;
         }
     }
     FieldRow {
         label: "Length (auto from chip)";
-        LineEdit {
-            text: root.length;
-            edited => { root.length = self.text; }
+        TextField {
+            text <=> root.length;
         }
     }
     FieldRow {
         label: "Save dump to";
-        LineEdit {
-            text: root.output;
-            edited => { root.output = self.text; }
+        TextField {
+            text <=> root.output;
         }
         Button {
             text: "Browse…";
@@ -114,9 +139,8 @@ component SpiWriteCard inherits Card {
     }
     FieldRow {
         label: "Input file";
-        LineEdit {
-            text: root.input;
-            edited => { root.input = self.text; }
+        TextField {
+            text <=> root.input;
         }
         Button {
             text: "Load dump…";
@@ -140,6 +164,147 @@ component SpiWriteCard inherits Card {
             text: "Write flash";
             enabled: !root.busy && root.connected && root.armed;
             clicked => { root.write(); }
+        }
+    }
+}
+
+component I2cBusCard inherits Card {
+    in property <bool> connected;
+    in property <bool> busy;
+    callback connect-bus();
+    callback scan-bus();
+    callback probe-address();
+
+    SectionTitle { text: "Bus"; }
+    Hint {
+        text: "Connect in I2C mode, then scan the bus or probe a single address.";
+    }
+    HorizontalBox {
+        spacing: 8px;
+        Button {
+            text: root.connected ? "Reconnect I2C" : "Connect I2C";
+            enabled: !root.busy;
+            clicked => { root.connect-bus(); }
+        }
+        Button {
+            text: "Scan bus";
+            enabled: !root.busy && root.connected;
+            clicked => { root.scan-bus(); }
+        }
+        Button {
+            text: "Probe address";
+            enabled: !root.busy && root.connected;
+            clicked => { root.probe-address(); }
+        }
+    }
+}
+
+component I2cSettingsCard inherits Card {
+    in-out property <string> addr;
+    in-out property <string> addr-bytes;
+    in-out property <string> page-size;
+
+    SectionTitle { text: "EEPROM settings"; }
+    FieldRow {
+        label: "Device address";
+        TextField {
+            text <=> root.addr;
+        }
+    }
+    FieldRow {
+        label: "Address bytes (1 or 2)";
+        TextField {
+            text <=> root.addr-bytes;
+        }
+    }
+    FieldRow {
+        label: "Page size";
+        TextField {
+            text <=> root.page-size;
+        }
+    }
+}
+
+component I2cReadWriteCard inherits Card {
+    in-out property <string> offset;
+    in-out property <string> length;
+    in-out property <string> input;
+    in-out property <string> output;
+    in-out property <bool> verify;
+    in-out property <bool> armed;
+    in property <bool> connected;
+    in property <bool> busy;
+    in property <int> read-bytes;
+    callback load-dump();
+    callback browse-output();
+    callback read-dump();
+    callback save-dump();
+    callback write-dump();
+
+    SectionTitle { text: "Read / write"; }
+    FieldRow {
+        label: "Offset";
+        TextField {
+            text <=> root.offset;
+        }
+    }
+    FieldRow {
+        label: "Length";
+        TextField {
+            text <=> root.length;
+        }
+    }
+    FieldRow {
+        label: "Input file";
+        TextField {
+            text <=> root.input;
+        }
+        Button {
+            text: "Load dump…";
+            enabled: !root.busy;
+            clicked => { root.load-dump(); }
+        }
+    }
+    FieldRow {
+        label: "Output file (blank = hex)";
+        TextField {
+            text <=> root.output;
+        }
+        Button {
+            text: "Browse…";
+            enabled: !root.busy;
+            clicked => { root.browse-output(); }
+        }
+    }
+    HorizontalBox {
+        spacing: 10px;
+        Button {
+            text: "Read EEPROM";
+            enabled: !root.busy && root.connected;
+            clicked => { root.read-dump(); }
+        }
+        Button {
+            text: "Save dump…";
+            enabled: !root.busy && root.read-bytes > 0;
+            clicked => { root.save-dump(); }
+        }
+    }
+    HorizontalBox {
+        spacing: 10px;
+        CheckBox {
+            text: "Verify after write";
+            checked: root.verify;
+            toggled => { root.verify = self.checked; }
+        }
+        CheckBox {
+            text: "Arm write";
+            checked: root.armed;
+            toggled => { root.armed = self.checked; }
+        }
+        Button {
+            text: "Write EEPROM";
+            enabled: !root.busy && root.connected && root.armed;
+            clicked => { root.write-dump(); }
         }
     }
 }
@@ -423,128 +588,74 @@ export component MainWindow inherits Window {
                     padding: 6px;
                     spacing: 8px;
 
-                            Card {
-                                SectionTitle { text: "Bus"; }
-                                Hint {
-                                    text: "Connect in I2C mode, then scan the bus or probe a single address.";
-                                }
-                                HorizontalBox {
-                                    spacing: 8px;
-                                    Button {
-                                        text: root.i2c-connected ? "Reconnect I2C" : "Connect I2C";
-                                        enabled: !root.busy;
-                                        clicked => { root.connect-i2c(); }
-                                    }
-                                    Button {
-                                        text: "Scan bus";
-                                        enabled: !root.busy && root.i2c-connected;
-                                        clicked => { root.scan-i2c(); }
-                                    }
-                                    Button {
-                                        text: "Probe address";
-                                        enabled: !root.busy && root.i2c-connected;
-                                        clicked => { root.probe-i2c(); }
-                                    }
-                                }
+                    if root.wide-layout : HorizontalBox {
+                        spacing: 8px;
+                        VerticalBox {
+                            horizontal-stretch: 1;
+                            spacing: 8px;
+                            I2cBusCard {
+                                connected: root.i2c-connected;
+                                busy: root.busy;
+                                connect-bus => { root.connect-i2c(); }
+                                scan-bus => { root.scan-i2c(); }
+                                probe-address => { root.probe-i2c(); }
                             }
+                            I2cSettingsCard {
+                                addr <=> root.i2c-addr;
+                                addr-bytes <=> root.i2c-addr-bytes;
+                                page-size <=> root.i2c-page-size;
+                            }
+                        }
+                        I2cReadWriteCard {
+                            horizontal-stretch: 1;
+                            offset <=> root.i2c-offset;
+                            length <=> root.i2c-length;
+                            input <=> root.i2c-input;
+                            output <=> root.i2c-output;
+                            verify <=> root.i2c-verify;
+                            armed <=> root.i2c-write-armed;
+                            connected: root.i2c-connected;
+                            busy: root.busy;
+                            read-bytes: root.i2c-read-bytes;
+                            load-dump => { root.load-i2c-dump(); }
+                            browse-output => { root.browse-i2c-output(); }
+                            read-dump => { root.read-i2c(); }
+                            save-dump => { root.save-i2c-read(); }
+                            write-dump => { root.write-i2c(); }
+                        }
+                    }
 
-                            Card {
-                                SectionTitle { text: "EEPROM settings"; }
-                                FieldRow {
-                                    label: "Device address";
-                                    LineEdit {
-                                        text: root.i2c-addr;
-                                        edited => { root.i2c-addr = self.text; }
-                                    }
-                                }
-                                FieldRow {
-                                    label: "Address bytes (1 or 2)";
-                                    LineEdit {
-                                        text: root.i2c-addr-bytes;
-                                        edited => { root.i2c-addr-bytes = self.text; }
-                                    }
-                                }
-                                FieldRow {
-                                    label: "Page size";
-                                    LineEdit {
-                                        text: root.i2c-page-size;
-                                        edited => { root.i2c-page-size = self.text; }
-                                    }
-                                }
-                            }
-
-                            Card {
-                                SectionTitle { text: "Read / write"; }
-                                FieldRow {
-                                    label: "Offset";
-                                    LineEdit {
-                                        text: root.i2c-offset;
-                                        edited => { root.i2c-offset = self.text; }
-                                    }
-                                }
-                                FieldRow {
-                                    label: "Length";
-                                    LineEdit {
-                                        text: root.i2c-length;
-                                        edited => { root.i2c-length = self.text; }
-                                    }
-                                }
-                                FieldRow {
-                                    label: "Input file";
-                                    LineEdit {
-                                        text: root.i2c-input;
-                                        edited => { root.i2c-input = self.text; }
-                                    }
-                                    Button {
-                                        text: "Load dump…";
-                                        enabled: !root.busy;
-                                        clicked => { root.load-i2c-dump(); }
-                                    }
-                                }
-                                FieldRow {
-                                    label: "Output file (blank = hex)";
-                                    LineEdit {
-                                        text: root.i2c-output;
-                                        edited => { root.i2c-output = self.text; }
-                                    }
-                                    Button {
-                                        text: "Browse…";
-                                        enabled: !root.busy;
-                                        clicked => { root.browse-i2c-output(); }
-                                    }
-                                }
-                                HorizontalBox {
-                                    spacing: 10px;
-                                    Button {
-                                        text: "Read EEPROM";
-                                        enabled: !root.busy && root.i2c-connected;
-                                        clicked => { root.read-i2c(); }
-                                    }
-                                    Button {
-                                        text: "Save dump…";
-                                        enabled: !root.busy && root.i2c-read-bytes > 0;
-                                        clicked => { root.save-i2c-read(); }
-                                    }
-                                }
-                                HorizontalBox {
-                                    spacing: 10px;
-                                    CheckBox {
-                                        text: "Verify after write";
-                                        checked: root.i2c-verify;
-                                        toggled => { root.i2c-verify = self.checked; }
-                                    }
-                                    CheckBox {
-                                        text: "Arm write";
-                                        checked: root.i2c-write-armed;
-                                        toggled => { root.i2c-write-armed = self.checked; }
-                                    }
-                                    Button {
-                                        text: "Write EEPROM";
-                                        enabled: !root.busy && root.i2c-connected && root.i2c-write-armed;
-                                        clicked => { root.write-i2c(); }
-                                    }
-                                }
-                            }
+                    if !root.wide-layout : VerticalBox {
+                        spacing: 8px;
+                        I2cBusCard {
+                            connected: root.i2c-connected;
+                            busy: root.busy;
+                            connect-bus => { root.connect-i2c(); }
+                            scan-bus => { root.scan-i2c(); }
+                            probe-address => { root.probe-i2c(); }
+                        }
+                        I2cSettingsCard {
+                            addr <=> root.i2c-addr;
+                            addr-bytes <=> root.i2c-addr-bytes;
+                            page-size <=> root.i2c-page-size;
+                        }
+                        I2cReadWriteCard {
+                            offset <=> root.i2c-offset;
+                            length <=> root.i2c-length;
+                            input <=> root.i2c-input;
+                            output <=> root.i2c-output;
+                            verify <=> root.i2c-verify;
+                            armed <=> root.i2c-write-armed;
+                            connected: root.i2c-connected;
+                            busy: root.busy;
+                            read-bytes: root.i2c-read-bytes;
+                            load-dump => { root.load-i2c-dump(); }
+                            browse-output => { root.browse-i2c-output(); }
+                            read-dump => { root.read-i2c(); }
+                            save-dump => { root.save-i2c-read(); }
+                            write-dump => { root.write-i2c(); }
+                        }
+                    }
                 }
 
                 Card {
