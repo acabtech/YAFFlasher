@@ -15,6 +15,7 @@ import queue
 import sys
 import threading
 import time
+import traceback
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
@@ -134,7 +135,10 @@ class SlintView:
                 action = self._pending.get_nowait()
             except queue.Empty:
                 return
-            action()
+            try:
+                action()
+            except Exception:  # keep the update pump alive
+                traceback.print_exc()
 
     def log(self, message: str) -> None:
         self._lines.append(message)
@@ -267,7 +271,13 @@ class TaskRunner:
             finally:
                 self._post(self._finish)
 
-        threading.Thread(target=worker, name="yafflasher-op", daemon=True).start()
+        try:
+            threading.Thread(
+                target=worker, name="yafflasher-op", daemon=True
+            ).start()
+        except Exception:
+            self._running = False
+            raise
         return True
 
     def _finish(self) -> None:

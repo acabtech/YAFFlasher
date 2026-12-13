@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import io
 import sys
 import threading
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -217,6 +219,31 @@ class SlintViewTests(unittest.TestCase):
         self.assertEqual(window.log_text, "")
         view.drain()
         self.assertIn("from worker", window.log_text)
+
+    def test_drain_keeps_going_after_an_error(self):
+        window = fake_window()
+        view = SlintView(window)
+        ran = []
+
+        def boom() -> None:
+            raise RuntimeError("boom")
+
+        view._pending.put(boom)
+        view._pending.put(lambda: ran.append(1))
+        with redirect_stderr(io.StringIO()) as err:
+            view.drain()
+        self.assertEqual(ran, [1])
+        self.assertIn("RuntimeError", err.getvalue())
+
+    def test_task_runner_resets_when_thread_cannot_start(self):
+        runner = TaskRunner(lambda action: None)
+        with patch(
+            "yafflasher.gui.slint_app.threading.Thread",
+            side_effect=RuntimeError("no threads"),
+        ):
+            with self.assertRaises(RuntimeError):
+                runner.run(lambda: None)
+        self.assertFalse(runner.running)
 
     def test_task_runner_rejects_second_operation(self):
         posted = []
