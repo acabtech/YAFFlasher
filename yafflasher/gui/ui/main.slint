@@ -9,6 +9,7 @@ component Card inherits Rectangle {
     VerticalBox {
         padding: 10px;
         spacing: 6px;
+        alignment: start;
         @children
     }
 }
@@ -27,6 +28,7 @@ component Hint inherits Text {
 
 component FieldRow inherits HorizontalBox {
     in property <string> label: "";
+    height: 32px;
     spacing: 8px;
 
     Text {
@@ -101,6 +103,7 @@ component SpiReadCard inherits Card {
             text <=> root.output;
         }
         Button {
+            height: 32px;
             text: "Browse…";
             enabled: !root.busy;
             clicked => { root.browse-output(); }
@@ -109,6 +112,7 @@ component SpiReadCard inherits Card {
     // Absorb the extra height when this card is stretched to match Write/Erase.
     Rectangle {
         vertical-stretch: 1;
+        horizontal-stretch: 1;
         background: transparent;
     }
     HorizontalBox {
@@ -156,6 +160,7 @@ component SpiWriteEraseCard inherits Card {
             text <=> root.input;
         }
         Button {
+            height: 32px;
             text: "Load dump…";
             enabled: !root.busy;
             clicked => { root.load-dump(); }
@@ -164,16 +169,21 @@ component SpiWriteEraseCard inherits Card {
     HorizontalBox {
         spacing: 10px;
         CheckBox {
+            horizontal-stretch: 0;
             text: "Verify after write";
             checked: root.verify;
             toggled => { root.verify = self.checked; }
         }
         CheckBox {
+            horizontal-stretch: 0;
             text: "Arm write";
             checked: root.armed;
             toggled => { root.armed = self.checked; }
         }
+        Rectangle { horizontal-stretch: 1; background: transparent; }
         Button {
+            horizontal-stretch: 0;
+            height: 32px;
             text: "Write flash";
             enabled: !root.busy && root.connected && root.armed;
             clicked => { root.write(); }
@@ -192,16 +202,22 @@ component SpiWriteEraseCard inherits Card {
     HorizontalBox {
         spacing: 10px;
         CheckBox {
+            horizontal-stretch: 0;
             text: "Arm erase";
             checked: root.erase-armed;
             toggled => { root.erase-armed = self.checked; }
         }
+        Rectangle { horizontal-stretch: 1; background: transparent; }
         Button {
+            horizontal-stretch: 0;
+            height: 32px;
             text: "Erase sector";
             enabled: !root.busy && root.connected && root.erase-armed;
             clicked => { root.erase-sector(); }
         }
         Button {
+            horizontal-stretch: 0;
+            height: 32px;
             text: "Erase chip";
             enabled: !root.busy && root.connected && root.erase-armed;
             clicked => { root.erase-chip(); }
@@ -301,6 +317,7 @@ component I2cReadWriteCard inherits Card {
             text <=> root.input;
         }
         Button {
+            height: 32px;
             text: "Load dump…";
             enabled: !root.busy;
             clicked => { root.load-dump(); }
@@ -312,6 +329,7 @@ component I2cReadWriteCard inherits Card {
             text <=> root.output;
         }
         Button {
+            height: 32px;
             text: "Browse…";
             enabled: !root.busy;
             clicked => { root.browse-output(); }
@@ -333,16 +351,21 @@ component I2cReadWriteCard inherits Card {
     HorizontalBox {
         spacing: 10px;
         CheckBox {
+            horizontal-stretch: 0;
             text: "Verify after write";
             checked: root.verify;
             toggled => { root.verify = self.checked; }
         }
         CheckBox {
+            horizontal-stretch: 0;
             text: "Arm write";
             checked: root.armed;
             toggled => { root.armed = self.checked; }
         }
+        Rectangle { horizontal-stretch: 1; background: transparent; }
         Button {
+            horizontal-stretch: 0;
+            height: 32px;
             text: "Write EEPROM";
             enabled: !root.busy && root.connected && root.armed;
             clicked => { root.write-dump(); }
