@@ -424,19 +424,20 @@ export component MainWindow inherits Window {
                 padding-right: 20px;
                 spacing: 14px;
 
-                VerticalBox {
+                HorizontalBox {
                     alignment: center;
-                    spacing: 2px;
-                    Text {
-                        text: "YAFFlasher";
-                        color: #ffffff;
-                        font-size: 23px;
-                        font-weight: 700;
+                    spacing: 12px;
+                    Image {
+                        source: @image-url("logo.png");
+                        width: 48px;
+                        height: 48px;
+                        image-fit: contain;
                     }
-                    Text {
-                        text: "CH341 SPI NOR / I2C EEPROM workstation";
-                        color: #94a3b8;
-                        font-size: 12px;
+                    Image {
+                        source: @image-url("wordmark.png");
+                        width: 178px;
+                        height: 52px;
+                        image-fit: contain;
                     }
                 }
 

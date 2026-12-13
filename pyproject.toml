@@ -31,4 +31,4 @@ yafflasher-gui = "yafflasher.gui.slint_app:main"
 packages = ["yafflasher", "yafflasher.chips", "yafflasher.gui", "yafflasher.gui.ui"]
 
 [tool.setuptools.package-data]
-"yafflasher.gui" = ["ui/*.slint"]
+"yafflasher.gui" = ["ui/*.slint", "ui/*.png"]
