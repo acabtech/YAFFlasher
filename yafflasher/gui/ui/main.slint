@@ -194,12 +194,10 @@ export component MainWindow inherits Window {
             horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
 
             VerticalBox {
-                min-height: body-scroll.visible-height;
                 padding: 16px;
                 spacing: 12px;
 
                 TabWidget {
-                    vertical-stretch: 1;
                     min-height: 280px;
 
                 Tab {
@@ -486,12 +484,10 @@ export component MainWindow inherits Window {
             }
 
                 Card {
-                    vertical-stretch: 1;
                     SectionTitle { text: "Activity"; }
                     TextEdit {
                         text: root.log-text;
                         read-only: true;
-                        vertical-stretch: 1;
                         min-height: 60px;
                     }
 
