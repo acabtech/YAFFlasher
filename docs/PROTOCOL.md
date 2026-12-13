@@ -68,8 +68,7 @@ Standard 24-bit SPI NOR command set used by `yafflasher/flash.py`:
 | JEDEC ID | `0x9F` |
 
 Chips above 16 MiB usually need a 4-byte address mode, which is not
-implemented yet (planned for v0.1.0 — see
-[plans/milestones.md](../plans/milestones.md)).
+implemented yet (see [plans/milestones.md](../plans/milestones.md)).
 
 ## CH34x family scope
 

@@ -2,12 +2,19 @@
 
 All notable changes to this project are documented here.
 
-## [Unreleased] — v0.1.0
+## [0.1.1] - 2026-12-13
 
-Nothing is released yet; everything below ships in v0.1.0 (see
+First tagged release of the flasher and Slint GUI (see
 [plans/milestones.md](plans/milestones.md) for the roadmap).
 
 ### Added
+- Live GUI progress for SPI/I2C reads, writes and write verification:
+  phase, bytes done/total, percent, kB/s, ETA, and 5-second milestones in
+  the Activity log
+- Save dump, Browse and Load dump controls for SPI and I2C images, with
+  suggested filenames under `~/Downloads` and native file choosers
+- Auto-sized SPI reads: probing a chip fills the read length from its JEDEC
+  capacity without overwriting a manual length for the same chip
 - Desktop launcher support: `scripts/install-desktop-entry.sh` installs a
   per-user `.desktop` entry (and an Omarchy Menu example) so the GUI appears
   under Apps
@@ -38,16 +45,43 @@ Nothing is released yet; everything below ships in v0.1.0 (see
   and SPI backend framing
 - Hardware and protocol documentation
 
+### Changed
+- GUI hardware work runs on a worker thread, so the window stays responsive
+  during long reads and writes
+- The Slint layout is responsive and vertically scrollable; the Activity
+  panel is flexible instead of fixed-height, with room for about three log
+  lines at minimum
+- On windows at least 12:9 wide, the SPI Read card and the combined
+  Write/Erase card sit side by side in two balanced columns; narrower
+  windows stack them vertically
+- The I2C tab uses the same two-column arrangement (bus and EEPROM settings
+  beside read/write) on wide windows
+- Text fields share one consistent style, so the focused field no longer
+  changes size or color
+- The GUI header shows the YAFFlasher logo and wordmark instead of plain
+  title and tagline text
+- The GUI forces a dark palette, fixing white-on-white text
+- Reads keep their dump in memory until it is explicitly saved
+
 ### Fixed
 - I2C address probes now read the CH341 status byte and detect NACK correctly
+- Duplicate completion lines when Read was clicked twice; only one hardware
+  operation can run at a time
+- A failed progress update no longer stops later GUI updates
+- Native file choosers run off the UI thread, so opening or saving a dump no
+  longer makes the window unresponsive
+- SPI writes are checked against the detected chip capacity: an oversized
+  image is refused by the CLI and asks for confirmation in the GUI, because
+  addresses wrap around and read-back verification cannot detect that
+- Progress text stays within bounds and clears for operations without byte
+  progress
 
 ### Validated
 - Winbond W25Q80DV (JEDEC `EF 40 14`) identified by both flashrom and
   YAFFlasher; erase/program/read-back SHA-256 verified and cross-checked
   with flashrom
 
-### Planned for v0.1.0
-- Tkinter GUI (stdlib) covering SPI and I2C EEPROM operations
+### Not yet implemented
 - General-purpose I2C CLI (`i2c xfer`, register helpers, `i2c detect`)
 - CH34x transport abstraction (`Transport` + `ChipDriver`, PID detection)
 

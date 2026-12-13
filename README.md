@@ -35,7 +35,7 @@ USB-to-I2C interface, with multi-chip CH34x family support (CH347, CH340,
 UART terminal). The plan lives in
 [plans/milestones.md](plans/milestones.md):
 
-- **v0.1.0** — the flasher release: CLI plus an optional **Slint GUI**
+- **v0.1.1** — the flasher release: CLI plus an optional **Slint GUI**
   (one pip extra, Python 3.12+),
   flasher robustness (4-byte SPI addressing, JEDEC-ID database, EEPROM
   autodetect), CH34x backend abstraction, general-purpose I2C CLI
