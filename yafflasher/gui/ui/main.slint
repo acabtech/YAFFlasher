@@ -124,14 +124,17 @@ component SpiReadCard inherits Card {
     }
 }
 
-component SpiWriteCard inherits Card {
+component SpiWriteEraseCard inherits Card {
     in-out property <string> input;
     in-out property <bool> verify;
     in-out property <bool> armed;
+    in-out property <bool> erase-armed;
     in property <bool> connected;
     in property <bool> busy;
     callback load-dump();
     callback write();
+    callback erase-sector();
+    callback erase-chip();
 
     SectionTitle { text: "Write"; }
     Hint {
@@ -164,6 +167,34 @@ component SpiWriteCard inherits Card {
             text: "Write flash";
             enabled: !root.busy && root.connected && root.armed;
             clicked => { root.write(); }
+        }
+    }
+
+    Rectangle {
+        height: 1px;
+        background: #334155;
+    }
+
+    SectionTitle { text: "Erase"; }
+    Hint {
+        text: "Erase is destructive. Arm it, then choose a 4 KiB sector at the offset above or the whole chip.";
+    }
+    HorizontalBox {
+        spacing: 10px;
+        CheckBox {
+            text: "Arm erase";
+            checked: root.erase-armed;
+            toggled => { root.erase-armed = self.checked; }
+        }
+        Button {
+            text: "Erase sector";
+            enabled: !root.busy && root.connected && root.erase-armed;
+            clicked => { root.erase-sector(); }
+        }
+        Button {
+            text: "Erase chip";
+            enabled: !root.busy && root.connected && root.erase-armed;
+            clicked => { root.erase-chip(); }
         }
     }
 }
@@ -514,6 +545,7 @@ export component MainWindow inherits Window {
                             if root.wide-layout : HorizontalBox {
                                 spacing: 8px;
                                 SpiReadCard {
+                                    vertical-stretch: 1;
                                     offset <=> root.spi-offset;
                                     length <=> root.spi-length;
                                     output <=> root.spi-output;
@@ -524,14 +556,18 @@ export component MainWindow inherits Window {
                                     read => { root.read-spi(); }
                                     save => { root.save-spi-read(); }
                                 }
-                                SpiWriteCard {
+                                SpiWriteEraseCard {
+                                    vertical-stretch: 1;
                                     input <=> root.spi-input;
                                     verify <=> root.spi-verify;
                                     armed <=> root.write-armed;
+                                    erase-armed <=> root.erase-armed;
                                     connected: root.spi-connected;
                                     busy: root.busy;
                                     load-dump => { root.load-spi-dump(); }
                                     write => { root.write-spi(); }
+                                    erase-sector => { root.erase-spi-sector(); }
+                                    erase-chip => { root.erase-spi-chip(); }
                                 }
                             }
                             if !root.wide-layout : VerticalBox {
@@ -547,39 +583,17 @@ export component MainWindow inherits Window {
                                     read => { root.read-spi(); }
                                     save => { root.save-spi-read(); }
                                 }
-                                SpiWriteCard {
+                                SpiWriteEraseCard {
                                     input <=> root.spi-input;
                                     verify <=> root.spi-verify;
                                     armed <=> root.write-armed;
+                                    erase-armed <=> root.erase-armed;
                                     connected: root.spi-connected;
                                     busy: root.busy;
                                     load-dump => { root.load-spi-dump(); }
                                     write => { root.write-spi(); }
-                                }
-                            }
-
-                            Card {
-                                SectionTitle { text: "Erase"; }
-                                Hint {
-                                    text: "Erase is destructive. Arm it, then choose a 4 KiB sector at the offset above or the whole chip.";
-                                }
-                                HorizontalBox {
-                                    spacing: 10px;
-                                    CheckBox {
-                                        text: "Arm erase";
-                                        checked: root.erase-armed;
-                                        toggled => { root.erase-armed = self.checked; }
-                                    }
-                                    Button {
-                                        text: "Erase sector";
-                                        enabled: !root.busy && root.spi-connected && root.erase-armed;
-                                        clicked => { root.erase-spi-sector(); }
-                                    }
-                                    Button {
-                                        text: "Erase chip";
-                                        enabled: !root.busy && root.spi-connected && root.erase-armed;
-                                        clicked => { root.erase-spi-chip(); }
-                                    }
+                                    erase-sector => { root.erase-spi-sector(); }
+                                    erase-chip => { root.erase-spi-chip(); }
                                 }
                             }
                 }
