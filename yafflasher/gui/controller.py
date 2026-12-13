@@ -73,8 +73,10 @@ class FlasherController:
         self._on_event(Event(kind, message, done, total, payload))
 
     def _progress(self, label: str) -> Callable[[str, int, int], None]:
-        def report(_label: str, done: int, total: int) -> None:
-            self._emit(EventKind.PROGRESS, label, done=done, total=total)
+        def report(phase: str, done: int, total: int) -> None:
+            self._emit(
+                EventKind.PROGRESS, phase or label, done=done, total=total
+            )
 
         return report
 

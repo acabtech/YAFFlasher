@@ -16,6 +16,7 @@ from yafflasher.gui.slint_app import (  # noqa: E402
     SlintView,
     TaskRunner,
     default_dump_path,
+    format_duration,
     hex_dump,
     human_size,
     parse_int,
@@ -141,6 +142,39 @@ class SlintViewTests(unittest.TestCase):
         self.assertIn("100%", window.progress_text)
         self.assertIn("kB/s", window.progress_text)
         self.assertIn("done", window.progress_text)
+
+    def test_progress_restarts_for_verify_phase(self):
+        window = fake_window()
+        view = SlintView(window)
+        with patch("yafflasher.gui.slint_app.time.monotonic", return_value=100.0):
+            view.handle(Event(EventKind.BUSY, "write"))
+            view.handle(Event(EventKind.PROGRESS, "write", done=4096, total=8192))
+        with patch("yafflasher.gui.slint_app.time.monotonic", return_value=106.0):
+            view.handle(Event(EventKind.PROGRESS, "write", done=8192, total=8192))
+        self.assertIn("100%", window.progress_text)
+        with patch("yafflasher.gui.slint_app.time.monotonic", return_value=107.0):
+            view.handle(Event(EventKind.PROGRESS, "verify", done=1024, total=8192))
+        self.assertIn("verify", window.progress_text)
+        self.assertIn("1 KiB / 8 KiB", window.progress_text)
+        self.assertEqual(window.progress_value, 1024)
+
+    def test_progress_milestone_is_logged_with_eta(self):
+        window = fake_window()
+        view = SlintView(window)
+        with patch("yafflasher.gui.slint_app.time.monotonic", return_value=100.0):
+            view.handle(Event(EventKind.BUSY, "read"))
+            view.handle(Event(EventKind.PROGRESS, "read", done=1024, total=8192))
+        self.assertNotIn("ETA", window.log_text)
+        with patch("yafflasher.gui.slint_app.time.monotonic", return_value=106.0):
+            view.handle(Event(EventKind.PROGRESS, "read", done=2048, total=8192))
+        self.assertIn("ETA", window.log_text)
+        self.assertIn("kB/s", window.log_text)
+
+    def test_format_duration(self):
+        self.assertEqual(format_duration(0.4), "<1 s")
+        self.assertEqual(format_duration(9.2), "9 s")
+        self.assertEqual(format_duration(65), "1m 05s")
+        self.assertEqual(format_duration(3700), "1h 01m")
 
     def test_events_from_worker_thread_wait_for_drain(self):
         window = fake_window()

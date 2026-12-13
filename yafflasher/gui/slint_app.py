@@ -69,6 +69,19 @@ def human_size(n: int) -> str:
     return f"{n} B"
 
 
+def format_duration(seconds: float) -> str:
+    """Format a duration compactly for the progress line."""
+    if seconds < 1:
+        return "<1 s"
+    if seconds < 60:
+        return f"{seconds:.0f} s"
+    minutes, rest = divmod(int(round(seconds)), 60)
+    if minutes < 60:
+        return f"{minutes}m {rest:02d}s"
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}h {minutes:02d}m"
+
+
 def default_dump_path(kind: str, detail: str = "",
                       directory: Optional[Path] = None) -> Path:
     """Pick a friendly default filename for a freshly read dump."""
@@ -104,6 +117,8 @@ class SlintView:
         self._progress_started: Optional[float] = None
         self._progress_last = 0.0
         self._progress_base = 0
+        self._progress_label = ""
+        self._progress_last_done = 0
 
     # -- cross-thread plumbing -----------------------------------------
     def post(self, action: Callable[[], None]) -> None:
@@ -143,6 +158,8 @@ class SlintView:
             self._progress_started = None
             self._progress_last = 0.0
             self._progress_base = 0
+            self._progress_label = event.message
+            self._progress_last_done = 0
             self.window.progress_value = 0
             self.window.progress_max = 100
             self.window.progress_text = f"{event.message}…"
@@ -178,30 +195,47 @@ class SlintView:
         self.window.progress_max = total
 
         now = time.monotonic()
-        pct = 100.0 * event.done / total
-        if self._progress_started is None:
+        pct = min(100.0, 100.0 * event.done / total)
+        label = event.message or "working"
+        new_phase = (
+            self._progress_started is None
+            or label != self._progress_label
+            or event.done < self._progress_last_done
+        )
+        if new_phase:
+            self._progress_label = label
             self._progress_started = now
             self._progress_last = now
+            self._progress_base = 0
+            self._progress_last_done = event.done
             self.window.progress_text = (
-                f"{human_size(event.done)} / {human_size(event.total)} · {pct:.0f}%"
+                f"{label} · {human_size(event.done)} / "
+                f"{human_size(event.total)} · {pct:.0f}%"
             )
             return
 
+        self._progress_last_done = event.done
         finished = event.done >= event.total
         if not finished and now - self._progress_last < self.PROGRESS_INTERVAL:
             return
 
         elapsed = now - self._progress_started
         moved = event.done - self._progress_base
-        speed = moved / elapsed / 1000.0 if elapsed > 0 else 0.0
+        speed = moved / elapsed if elapsed > 0 else 0.0
         self._progress_last = now
-        suffix = f"{speed:.1f} kB/s"
-        if finished:
-            suffix += f" · done in {elapsed:.1f} s"
-        self.window.progress_text = (
-            f"{human_size(event.done)} / {human_size(event.total)} · "
-            f"{pct:.0f}% · {suffix}"
+        text = (
+            f"{label} · {human_size(event.done)} / {human_size(event.total)} · "
+            f"{pct:.0f}% · {speed / 1000.0:.1f} kB/s"
         )
+        if finished:
+            text += f" · done in {format_duration(elapsed)}"
+        else:
+            remaining = max(event.total - event.done, 0)
+            if speed > 0:
+                text += f" · ETA {format_duration(remaining / speed)}"
+        self.window.progress_text = text
+        if not finished:
+            self.log(text)
 
 
 class TaskRunner:

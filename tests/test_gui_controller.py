@@ -35,6 +35,11 @@ class ControllerTests(unittest.TestCase):
         self.assertIsNotNone(result)
         self.assertTrue(result.verified)
         self.assertIn(EventKind.WRITE_DONE, [e.kind for e in events])
+        phases = [
+            e.message for e in events if e.kind is EventKind.PROGRESS
+        ]
+        self.assertIn("write", phases)
+        self.assertIn("verify", phases)
         ctl.close()
 
     def test_i2c_scan_emits_addresses(self):

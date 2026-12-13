@@ -39,7 +39,10 @@ yafflasher/
   100 ms Slint timer; only one operation can run at once, which also stops a
   double click from starting the same read twice.
 - Progress text is refreshed at most every 5 seconds (and on completion):
-  bytes done / total, percent, speed in kB/s, and total time when finished.
+  phase, bytes done / total, percent, speed in kB/s, ETA while running and
+  total time when finished. Milestones are also written to the Activity log.
+  Write verification is a separate `verify` phase, so the bar restarts for
+  the read-back instead of sitting at 100%.
 
 The CLI (`yafflasher/__main__.py`) already uses the same operation layer, so
 there is no duplicated protocol logic to drift.

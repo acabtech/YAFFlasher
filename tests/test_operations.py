@@ -121,6 +121,21 @@ class SpiServiceTests(unittest.TestCase):
         self.assertEqual(events[-1][0], "read")
         self.assertEqual(events[-1][1], events[-1][2])
 
+    def test_verify_progress_is_reported_after_write(self):
+        events = []
+        with SpiService(spi_factory=FakeSPI) as spi:
+            spi.write(
+                0, b"hello", verify=True,
+                progress=lambda label, done, total: events.append(
+                    (label, done, total)
+                ),
+            )
+        phases = [label for label, _, _ in events]
+        self.assertIn("write", phases)
+        self.assertIn("verify", phases)
+        verify = [e for e in events if e[0] == "verify"]
+        self.assertEqual(verify[-1][1], verify[-1][2])
+
     def test_close_releases_backend(self):
         fake = FakeSPI()
         spi = SpiService(spi_factory=lambda: fake).open()

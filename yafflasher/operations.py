@@ -95,14 +95,20 @@ class WriteResult:
     sha256: Optional[str] = None
 
 
-def verify_readback(read_fn: Callable[[int, int], bytes], offset: int,
-                    data: bytes) -> str:
+def verify_readback(read_fn: Callable[..., bytes], offset: int,
+                    data: bytes,
+                    progress: Optional[ProgressCallback] = None) -> str:
     """Read back ``len(data)`` bytes at ``offset`` and compare.
 
     Returns the SHA-256 hex digest of the read-back data. Raises
-    :class:`VerifyError` (with both digests) on a mismatch.
+    :class:`VerifyError` (with both digests) on a mismatch. When
+    ``progress`` is given it is forwarded to ``read_fn`` so a GUI can show
+    the verification pass instead of sitting at 100%.
     """
-    read_back = read_fn(offset, len(data))
+    if progress is None:
+        read_back = read_fn(offset, len(data))
+    else:
+        read_back = read_fn(offset, len(data), progress=progress)
     digest = _sha256(read_back)
     if read_back != bytes(data):
         raise VerifyError(_sha256(bytes(data)), digest)
@@ -184,7 +190,11 @@ class SpiService:
         self.flash.program(offset, data, verify=False, progress=cb)
         digest = None
         if verify:
-            digest = verify_readback(self.flash.read, offset, data)
+            vcb = (lambda done, total: progress("verify", done, total)
+                   ) if progress else None
+            digest = verify_readback(
+                self.flash.read, offset, data, progress=vcb
+            )
         return WriteResult(offset, len(data), verify, digest)
 
 
@@ -265,5 +275,9 @@ class I2cService:
         eeprom.write(offset, data, verify=False, progress=cb)
         digest = None
         if verify:
-            digest = verify_readback(eeprom.read, offset, data)
+            vcb = (lambda done, total: progress("verify", done, total)
+                   ) if progress else None
+            digest = verify_readback(
+                eeprom.read, offset, data, progress=vcb
+            )
         return WriteResult(offset, len(data), verify, digest)
