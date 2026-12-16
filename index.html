@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YAFFlasher - CH341 SPI NOR &amp; I2C EEPROM flasher</title>
+  <meta name="description" content="Yet Another Freaking Flasher: a small, dependency-free Linux utility for SPI NOR flash and I2C EEPROM over CH341 USB adapters, with an optional Slint GUI.">
+  <link rel="icon" href="logo.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="./">
+      <img src="logo.png" alt="" class="brand-logo">
+      <img src="wordmark.png" alt="YAFFlasher" class="brand-wordmark">
+      <span class="version">v0.1.3</span>
+    </a>
+    <nav>
+      <a href="#features">Features</a>
+      <a href="#install">Install</a>
+      <a href="#hardware">Hardware</a>
+      <a href="#docs">Docs</a>
+      <a class="nav-github" href="https://github.com/acabtech/YAFFlasher">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <p class="eyebrow">CH341 &middot; SPI NOR &middot; I2C EEPROM</p>
+      <h1>Flash chips.<br><span>Talk I2C.</span></h1>
+      <p class="lead">
+        YAFFlasher is a small, dependency-free Linux utility that doubles as a
+        chip flasher and a general-purpose USB-to-I2C interface through
+        CH341-based USB adapters &mdash; with an optional Slint desktop GUI.
+      </p>
+      <div class="actions">
+        <a class="button primary" href="https://github.com/acabtech/YAFFlasher/releases/tag/v0.1.3">Download 0.1.3</a>
+        <a class="button" href="https://github.com/acabtech/YAFFlasher">View source</a>
+      </div>
+      <pre class="hero-code"><code><span class="prompt">$</span> yafflasher spi probe
+W25Q80 (Winbond) · 1 MiB
+status: 0x00 [ready]
+
+<span class="prompt">$</span> yafflasher spi read --length 0x100000 --output backup.bin
+read 1048576 bytes, SHA-256 ac913160…b6773d</code></pre>
+    </section>
+
+    <section id="features" class="section">
+      <div class="section-head">
+        <h2>Everything in one tool</h2>
+        <p>One CH341 adapter, two personalities, no kernel driver required.</p>
+      </div>
+      <div class="grid">
+        <article class="card">
+          <h3>SPI NOR flashing</h3>
+          <p>JEDEC ID detection, status register, 24-bit reads, page program, 4 KiB sector erase, whole-chip erase, and read-back verify for 25-series chips.</p>
+        </article>
+        <article class="card">
+          <h3>I2C EEPROM</h3>
+          <p>Bus scan, address probe, random reads, and page-aware writes with write-cycle delay and optional verify for 24-series parts (1- or 2-byte addressing).</p>
+        </article>
+        <article class="card">
+          <h3>Direct USB, zero Python deps</h3>
+          <p>Talks to the CH341 over libusb with queued transfers &mdash; no kernel SPI driver needed. Only the system <code>libusb-1.0</code> is required.</p>
+        </article>
+        <article class="card">
+          <h3>Optional Slint GUI</h3>
+          <p>A modern desktop front end behind one pip extra: SPI and I2C panels, live progress with ETA, onboarding, and native file dialogs.</p>
+        </article>
+        <article class="card">
+          <h3>Checksums before saving</h3>
+          <p>Every SPI or EEPROM read dump is hashed with SHA-256 as soon as it is read &mdash; logged in the GUI Activity panel and printed by the CLI, before you save it.</p>
+        </article>
+        <article class="card">
+          <h3>Completion chime</h3>
+          <p>A short synthesized chime plays when a hardware operation finishes. It uses the standard library and the system audio stack; silence it with <code>YAFFLASHER_SOUND=0</code>.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="install" class="section split">
+      <div>
+        <h2>Install</h2>
+        <p>Python 3.10+ for the CLI, 3.12+ for the GUI. Root or udev rules are needed for USB access.</p>
+        <pre class="code-block"><code>git clone https://github.com/acabtech/YAFFlasher.git
+cd YAFFlasher
+python3 -m venv .venv
+.venv/bin/pip install -e '.[gui]'
+
+.venv/bin/yafflasher spi probe
+.venv/bin/yafflasher-gui</code></pre>
+      </div>
+      <div>
+        <h2>Common commands</h2>
+        <pre class="code-block"><code># back up a chip before touching it
+yafflasher spi read --length 0x100000 --output backup.bin
+
+# erase a sector, then program and verify
+yafflasher spi erase --sector --offset 0
+yafflasher spi write --offset 0 --input firmware.bin --verify
+
+# I2C EEPROM
+yafflasher i2c scan
+yafflasher i2c read --addr 0x50 --addr-bytes 2 --length 256
+yafflasher i2c write --addr 0x50 --addr-bytes 2 --page-size 64 --input data.bin</code></pre>
+      </div>
+    </section>
+
+    <section id="hardware" class="section">
+      <div class="section-head">
+        <h2>Hardware status</h2>
+        <p>Experimental &mdash; always read and back up a chip before writing or erasing.</p>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Check</th><th>Result</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>USB enumeration</td><td class="ok">CH341 <code>1a86:5512</code>, product <code>USB UART-LPT</code></td></tr>
+            <tr><td><code>flashrom -p ch341a_spi</code></td><td class="ok">detects <code>W25Q80BV/W25Q80DV</code>, 1024 kB</td></tr>
+            <tr><td><code>yafflasher spi probe</code></td><td class="ok"><code>EF 40 14</code>, status <code>0x00</code></td></tr>
+            <tr><td>Read-back vs flashrom</td><td class="ok">256 B and full 1 MiB reads match</td></tr>
+            <tr><td>Sector erase + program + verify</td><td class="ok">SHA-256 match against the source image</td></tr>
+            <tr><td>Kernel <code>spi-ch341</code> + spidev</td><td class="bad"><code>ETIMEDOUT</code> on this board &mdash; use the default USB backend</td></tr>
+            <tr><td>I2C EEPROM on real hardware</td><td class="pending">not yet validated (no EEPROM attached)</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note">Validated end-to-end on a Winbond W25Q80DV (1 MiB, JEDEC <code>EF 40 14</code>) on a CH341B board.</p>
+    </section>
+
+    <section id="docs" class="section">
+      <div class="section-head">
+        <h2>Documentation</h2>
+        <p>Everything lives in the repository.</p>
+      </div>
+      <div class="doc-links">
+        <a href="https://github.com/acabtech/YAFFlasher/blob/master/README.md">README</a>
+        <a href="https://github.com/acabtech/YAFFlasher/blob/master/docs/GUI.md">GUI notes</a>
+        <a href="https://github.com/acabtech/YAFFlasher/blob/master/docs/HARDWARE.md">Hardware</a>
+        <a href="https://github.com/acabtech/YAFFlasher/blob/master/docs/PROTOCOL.md">Protocol reference</a>
+        <a href="https://github.com/acabtech/YAFFlasher/blob/master/CONTRIBUTING.md">Contributing</a>
+        <a href="https://github.com/acabtech/YAFFlasher/blob/master/CHANGELOG.md">Changelog</a>
+        <a href="https://github.com/acabtech/YAFFlasher/releases">Releases</a>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="footer-brand">
+      <img src="logo.png" alt="" class="footer-logo">
+      <span>YAFFlasher v0.1.3</span>
+    </div>
+    <p>Yet Another Freaking Flasher &middot; MIT licensed &middot; made for CH341 hardware</p>
+    <p><a href="https://github.com/acabtech/YAFFlasher">github.com/acabtech/YAFFlasher</a></p>
+  </footer>
+</body>
+</html>
