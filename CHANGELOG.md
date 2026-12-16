@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here.
 
-## [Unreleased]
+## [0.1.4] - 2026-12-16
 
 ### Added
 - `i2c scan` prints an i2cdetect-style 16×8 grid of 0x00–0x7F, marking
