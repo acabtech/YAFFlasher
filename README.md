@@ -35,14 +35,13 @@ USB-to-I2C interface, with multi-chip CH34x family support (CH347, CH340,
 UART terminal). The plan lives in
 [plans/milestones.md](plans/milestones.md):
 
-- **v0.1.1** — the flasher release: CLI plus an optional **Slint GUI**
-  (one pip extra, Python 3.12+),
-  flasher robustness (4-byte SPI addressing, JEDEC-ID database, EEPROM
-  autodetect), CH34x backend abstraction, general-purpose I2C CLI
-  groundwork
-- **v0.2.0** — onboarding and hardware testing of new CH34x family chips
-  (CH347 SPI/I2C, CH340/CH341 UART), UART terminal, library API and GUI
-  support for general-purpose I2C
+- **v0.1.x** (released) — the flasher: CLI plus an
+  optional **Slint GUI** (one pip extra, Python 3.12+), JEDEC-ID database,
+  CH34x backend abstraction, general-purpose I2C CLI groundwork
+- **v0.2.0** (next) — onboarding and hardware testing of new CH34x family
+  chips (CH347 SPI/I2C, CH340/CH341 UART), UART terminal, library API and
+  GUI support for general-purpose I2C, and 4-byte SPI addressing for
+  flashes larger than 16 MiB
 
 ## Features
 
@@ -53,6 +52,11 @@ UART terminal). The plan lives in
 - I2C EEPROM: bus scan, address probe, random reads, page-aware writes with
   write-cycle delay and optional verify, 1- or 2-byte addressing
 - Clean CLI with hex dumps or raw binary output
+- Read dumps are checksummed automatically (SHA-256, SPI and EEPROM) in the
+  GUI Activity log and on the CLI, before the dump is saved
+- A completion chime after hardware operations (GUI and interactive CLI),
+  synthesized with the standard library and played through the system audio
+  stack; `YAFFLASHER_SOUND=0` silences it
 - Offline self-tests for both stream encoders and the flash command layer
 - Helper scripts for binding `spidev` and dumping hardware diagnostics
 
@@ -194,6 +198,7 @@ YAFFlasher/
 ├── yafflasher/
 │   ├── __main__.py      CLI (spi / i2c subcommands)
 │   ├── operations.py    UI-agnostic operation layer (shared by CLI and GUI)
+│   ├── notify.py        completion chime (standard-library WAV synthesis)
 │   ├── gui/
 │   │   └── controller.py toolkit-neutral GUI controller + event model
 │   ├── ch341_spi.py     direct CH341 SPI backend (default, libusb)

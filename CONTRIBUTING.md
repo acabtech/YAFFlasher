@@ -27,20 +27,19 @@ It probes the chip (must report 1 MiB), erases the whole chip, checks that
 it reads back blank, then flashes the release image with verify enabled. The
 test image is not committed; put it at
 `tests/assets/yafflasher-spi-20261213-125916.bin` (gitignored) or point
-`YAFFLASER_E2E_IMAGE` at another 1 MiB dump. To pace the hardware work,
-set `YAFFLASER_E2E_RATE_KIB=60` (about 60 KiB/s) or
-`YAFFLASER_E2E_THROTTLE=2` / `4` for half / quarter speed. Without the
-image, the hardware, or `YAFFLASER_E2E=1`, the test skips instead of
+`YAFFLASHER_E2E_IMAGE` at another 1 MiB dump. To pace the hardware work,
+set `YAFFLASHER_E2E_RATE_KIB=60` (about 60 KiB/s) or
+`YAFFLASHER_E2E_THROTTLE=2` / `4` for half / quarter speed. Without the
+image, the hardware, or `YAFFLASHER_E2E=1`, the test skips instead of
 failing.
 
 ## Areas that need work
 
 - Validate the I2C EEPROM backend against a real 24-series chip
-- Validate SPI NOR read/write/erase against a seated Winbond chip
-- Add a direct libusb SPI backend as an alternative to `spidev`
 - Support 4-byte addressing for NOR flash larger than 16 MiB
 - Add SFDP parsing and automatic page-size / topology detection
 - Add an udev rule so non-root users can access the programmer
+- Add cancellation for long-running GUI operations
 
 ## Guidelines
 

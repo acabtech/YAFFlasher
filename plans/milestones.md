@@ -1,18 +1,18 @@
-# YAFFlasher Roadmap — Milestones toward v0.1.1 and v0.2.0
+# YAFFlasher Roadmap — Milestones toward v0.2.0 (v0.1.x shipped)
 
 Scope decisions (confirmed with the project owner):
 
 - YAFFlasher is dual-purpose: a SPI NOR / I2C EEPROM **flasher**, and a
   **general-purpose USB-to-I2C interface** (raw transactions, register
   helpers, device-class hints, reusable library API).
-- The project is **preparing the 0.1.1 release**.
-  - **v0.1.1** = the full flasher toolset **plus a GUI**: CLI and an
-    optional **Slint** front end, flasher robustness (4-byte SPI
-    addressing, status bits, EEPROM heuristic autodetect), CH341-only
+- Releases **v0.1.1** and **v0.1.2** have shipped; the project is now
+  preparing **v0.2.0**.
+  - **v0.1.x** = the full flasher toolset **plus a GUI**: CLI and an
+    optional **Slint** front end, JEDEC-ID database, and a CH341-only
     backend abstraction designed so other CH34x chips are drop-in later.
   - **v0.2.0** = **onboarding and testing of new CH34x family chips**
-    (CH347 SPI/I2C, CH340/CH341 UART bring-up and validation), plus the
-    general-purpose USB-to-I2C tooling on CH341.
+    (CH347 SPI/I2C, CH340/CH341 UART bring-up and validation), 4-byte SPI
+    addressing, plus the general-purpose USB-to-I2C tooling on CH341.
 - Chip detection: **static JEDEC-ID database for SPI NOR** (IDs are
   reliable); **heuristics for I2C 24-series EEPROMs** (no ID register
   exists).
@@ -21,7 +21,7 @@ Legend: `[ ]` open · `[~]` in progress · `[x]` done
 
 ---
 
-## Milestone v0.1.1 — Flasher + GUI release
+## Milestone v0.1.x (shipped) — Flasher + GUI release
 
 Goal: complete, hardware-validated flasher on CH341 — usable from both a
 CLI and a Tkinter GUI — with a transport abstraction (`chips/` protocol

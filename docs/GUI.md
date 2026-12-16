@@ -70,7 +70,7 @@ there is no duplicated protocol logic to drift.
 ```
 tkinter : FAILS   (libtk8.6.so: cannot open shared object file)
 gi      : OK      (PyGObject present)
-slint   : not installed
+slint   : OK      (1.19.1b1 in .venv)
 PySide6 : not installed
 textual : not installed
 ```
@@ -128,10 +128,12 @@ Avoid Qt/wx/Flet for this project.
 - Phase 5 (partial): modern card/tab layout, live status header, progress
   bar, first-run onboarding with a persisted "don't show again" preference,
   and a Help button to reopen it
+- Phase 6: SHA-256 checksum lines for SPI and EEPROM read dumps (logged as
+  soon as they are read, before saving) and a completion chime for
+  hardware operations
 
 Still open: pkexec relaunch/permission handling, modal error dialogs,
-cancellation of long operations, native file pickers, and a raw I2C
-transfer composer.
+cancellation of long operations, and a raw I2C transfer composer.
 
 ## Suggested next step
 
