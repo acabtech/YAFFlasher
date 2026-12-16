@@ -9,7 +9,7 @@ import sys
 from typing import Callable
 
 from . import __version__
-from .i2c import CH341I2C, SPEEDS
+from .i2c import CH341I2C, SCAN_FIRST, SCAN_LAST, SPEEDS, format_scan_grid
 from .notify import play_completion_sound
 from .operations import (
     I2cService,
@@ -77,17 +77,30 @@ def _build_parser() -> argparse.ArgumentParser:
     x.add_argument("--write", help="hex payload to write, colon-free (e.g. 1a2b3c)")
     x.add_argument("--read", type=int, default=0,
                    help="number of bytes to read")
-    s = ip.add_parser("scan", help="scan I2C addresses")
-    s.add_argument("--first", type=lambda x: int(x, 0), default=0x03)
-    s.add_argument("--last", type=lambda x: int(x, 0), default=0x77)
+    s = ip.add_parser("scan", help="sweep I2C addresses like i2cdetect")
+    s.add_argument("--first", type=lambda x: int(x, 0), default=SCAN_FIRST)
+    s.add_argument("--last", type=lambda x: int(x, 0), default=SCAN_LAST)
+    s.add_argument("--plain", action="store_true",
+                   help="print a one-line list instead of the address grid")
+    d = ip.add_parser("detect", help="identify an EEPROM's capacity and layout")
+    d.add_argument("--addr", type=lambda x: int(x, 0), default=0x50)
+    d.add_argument("--addr-bytes", type=int, choices=(1, 2), default=1,
+                   help="word-address size to use while probing (default: 1)")
     pr = ip.add_parser("probe", help="check whether an EEPROM responds")
     pr.add_argument("--addr", type=lambda x: int(x, 0), default=0x50)
     ir = ip.add_parser("read", help="read EEPROM contents")
     ir.add_argument("--addr", type=lambda x: int(x, 0), default=0x50)
     ir.add_argument("--offset", type=lambda x: int(x, 0), default=0)
-    ir.add_argument("--length", type=lambda x: int(x, 0), default=256)
+    ir.add_argument("--length", type=lambda x: int(x, 0), default=256,
+                    help="bytes to read; 0 reads the detected whole chip")
     ir.add_argument("--addr-bytes", type=int, choices=(1, 2), default=1)
     ir.add_argument("--output")
+    iv = ip.add_parser("verify", help="compare the EEPROM with a binary file")
+    iv.add_argument("--addr", type=lambda x: int(x, 0), default=0x50)
+    iv.add_argument("--offset", type=lambda x: int(x, 0), default=0)
+    iv.add_argument("--input", required=True)
+    iv.add_argument("--addr-bytes", type=int, choices=(1, 2), default=1)
+    iv.add_argument("--page-size", type=lambda x: int(x, 0), default=8)
     iw = ip.add_parser("write", help="program EEPROM from a binary file")
     iw.add_argument("--addr", type=lambda x: int(x, 0), default=0x50)
     iw.add_argument("--offset", type=lambda x: int(x, 0), default=0)
@@ -195,15 +208,69 @@ def _dispatch(args: argparse.Namespace) -> int:
                 else:
                     print(f"wrote {len(payload or b'')} bytes to 0x{args.addr:02x}")
             elif args.command == "scan":
-                found = i2c.scan(args.first, args.last)
-                print(" ".join(f"0x{a:02x}" for a in found) or "(no devices)")
+                grid = i2c.scan_grid(args.first, args.last)
+                if args.plain:
+                    found = [a for a, state in enumerate(grid) if state]
+                    print(" ".join(f"0x{a:02x}" for a in found) or "(no devices)")
+                else:
+                    print(format_scan_grid(grid))
+                    found = [a for a, state in enumerate(grid) if state]
+                    print(
+                        "found: " + ", ".join(f"0x{a:02x}" for a in found)
+                        if found else "found: none"
+                    )
+            elif args.command == "detect":
+                info = i2c.detect(args.addr, addr_bytes=args.addr_bytes)
+                if info is None:
+                    sys.exit(f"no device acknowledged at 0x{args.addr:02x}")
+                print(info.summary)
+                if info.capacity:
+                    print(
+                        "suggested: "
+                        f"--addr-bytes {info.addr_bytes} "
+                        f"--page-size {info.page_size} "
+                        f"--length {info.capacity}"
+                    )
+                else:
+                    print(
+                        "capacity not detected (uniform data); "
+                        "set --length from the chip markings"
+                    )
             elif args.command == "probe":
                 print("ACK" if i2c.probe(args.addr) else "no device")
             elif args.command == "read":
+                length = args.length
+                if length == 0:
+                    info = i2c.detect(args.addr, addr_bytes=args.addr_bytes)
+                    if info is None:
+                        sys.exit(f"no device acknowledged at 0x{args.addr:02x}")
+                    if not info.capacity:
+                        sys.exit(
+                            "capacity could not be detected (uniform data); "
+                            "pass --length explicitly"
+                        )
+                    length = info.capacity
+                    print(f"detected {info.capacity} bytes at 0x{args.addr:02x}",
+                          file=sys.stderr)
                 _output(
-                    i2c.read(args.addr, args.offset, args.length,
+                    i2c.read(args.addr, args.offset, length,
                              addr_bytes=args.addr_bytes),
                     args.output,
+                )
+            elif args.command == "verify":
+                with open(args.input, "rb") as f:
+                    data = f.read()
+                try:
+                    digest = i2c.verify(
+                        args.addr, args.offset, data,
+                        addr_bytes=args.addr_bytes,
+                        page_size=args.page_size,
+                    )
+                except VerifyError as exc:
+                    sys.exit(f"verify FAILED: {exc}")
+                print(
+                    f"verify OK: {len(data)} bytes at 0x{args.offset:06x} "
+                    f"match SHA-256 {digest}"
                 )
             elif args.command == "write":
                 with open(args.input, "rb") as f:
