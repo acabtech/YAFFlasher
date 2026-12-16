@@ -163,6 +163,38 @@ class SlintViewTests(unittest.TestCase):
         self.assertIn("status: 0x00 [ready]", window.device_text)
         self.assertIn("I2C scan: 0x50 0x51", window.log_text)
 
+    def test_scan_grid_is_mapped_for_the_gui(self):
+        window = fake_window()
+        view = SlintView(window)
+        grid = [None] * 128
+        for addr in range(0x03, 0x78):
+            grid[addr] = False
+        grid[0x50] = True
+        view.handle(Event(EventKind.I2C_SCANNED, "0x50", payload=grid))
+        self.assertEqual(window.i2c_scan_codes[0x50], 2)
+        self.assertEqual(window.i2c_scan_labels[0x50], "50")
+        self.assertEqual(window.i2c_scan_codes[0x00], 1)  # reserved
+        self.assertIn("1 device", window.i2c_scan_text)
+        self.assertIn("0x50", window.i2c_scan_text)
+
+    def test_detection_sets_size_and_layout_fields(self):
+        window = fake_window()
+        view = SlintView(window)
+        info = SimpleNamespace(
+            address=0x50, capacity=32768, addr_bytes=2, page_size=32
+        )
+        view.handle(Event(EventKind.I2C_DETECTED, "0x50 · 32 KiB", payload=info))
+        self.assertEqual(window.i2c_length, "32768")
+        self.assertEqual(window.i2c_addr_bytes, "2")
+        self.assertEqual(window.i2c_page_size, "32")
+        self.assertIn("32 KiB", window.log_text)
+
+    def test_verify_done_is_logged(self):
+        window = fake_window()
+        view = SlintView(window)
+        view.handle(Event(EventKind.VERIFY_DONE, "verify OK: 8 bytes"))
+        self.assertIn("verify OK", window.log_text)
+
     def test_probe_sets_read_length_from_chip_capacity(self):
         window = fake_window()
         view = SlintView(window)

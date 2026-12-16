@@ -26,6 +26,7 @@ from ..operations import (
     SpiService,
     WriteResult,
 )
+from ..i2c import EepromInfo, SCAN_FIRST, SCAN_LAST
 
 
 class EventKind(str, Enum):
@@ -35,7 +36,9 @@ class EventKind(str, Enum):
     PROGRESS = "progress"
     SPI_PROBED = "spi_probed"
     I2C_SCANNED = "i2c_scanned"
+    I2C_DETECTED = "i2c_detected"
     WRITE_DONE = "write_done"
+    VERIFY_DONE = "verify_done"
     ERROR = "error"
 
 
@@ -210,15 +213,66 @@ class FlasherController:
         return result  # type: ignore[return-value]
 
     # -- I2C operations ------------------------------------------------
-    def i2c_scan(self, first: int = 0x03, last: int = 0x77) -> List[int]:
+    def i2c_scan(self, first: int = SCAN_FIRST, last: int = SCAN_LAST
+                 ) -> List[int]:
         if self._i2c is None:
             self._emit(EventKind.ERROR, "I2C not connected")
             return []
-        found = self._run("scan", lambda: self._i2c.scan(first, last))
-        addresses = list(found) if found is not None else []
-        self._emit(EventKind.I2C_SCANNED, " ".join(f"0x{a:02x}" for a in addresses),
-                   payload=addresses)
+        grid = self._run(
+            "scan",
+            lambda: self._i2c.scan_grid(
+                first, last, progress=self._progress("scan")
+            ),
+        )
+        if grid is None:
+            return []
+        addresses = [addr for addr, state in enumerate(grid) if state]
+        self._emit(
+            EventKind.I2C_SCANNED,
+            " ".join(f"0x{a:02x}" for a in addresses),
+            payload=grid,
+        )
         return addresses
+
+    def i2c_detect(self, addr: int, addr_bytes: int = 1
+                   ) -> Optional[EepromInfo]:
+        if self._i2c is None:
+            self._emit(EventKind.ERROR, "I2C not connected")
+            return None
+        info = self._run(
+            f"detect 0x{addr:02x}",
+            lambda: self._i2c.detect(addr, addr_bytes=addr_bytes),
+        )
+        if isinstance(info, EepromInfo):
+            self._emit(EventKind.I2C_DETECTED, info.summary, payload=info)
+            return info
+        self._emit(
+            EventKind.LOG, f"no EEPROM acknowledged at 0x{addr:02x}"
+        )
+        return None
+
+    def i2c_verify(self, addr: int, offset: int, data: bytes,
+                   addr_bytes: int = 1, page_size: int = 8) -> Optional[str]:
+        if self._i2c is None:
+            self._emit(EventKind.ERROR, "I2C not connected")
+            return None
+        digest = self._run(
+            "verify",
+            lambda: self._i2c.verify(
+                addr, offset, data,
+                addr_bytes=addr_bytes, page_size=page_size,
+                progress=self._progress("verify"),
+            ),
+        )
+        if isinstance(digest, str):
+            self._emit(
+                EventKind.VERIFY_DONE,
+                f"verify OK: {len(data)} bytes at 0x{offset:06x} "
+                f"(SHA-256 {digest})",
+                payload=digest,
+            )
+            return digest
+        return None
 
     def i2c_probe(self, addr: int) -> bool:
         if self._i2c is None:

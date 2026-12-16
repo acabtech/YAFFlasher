@@ -18,12 +18,13 @@ import time
 import traceback
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Callable, List, Optional, Tuple
+from typing import Callable, List, Optional, Sequence, Tuple
 
 from .controller import Event, EventKind, FlasherController
 from .dialogs import has_file_dialog, pick_open_file, pick_save_file
 from .settings import onboarding_enabled, set_onboarding_enabled
 from .. import __version__
+from ..i2c import RESERVED_ADDRESSES, SCAN_SIZE, SPEEDS
 from ..notify import play_completion_sound
 
 UI_PATH = Path(__file__).resolve().parent / "ui" / "main.slint"
@@ -98,6 +99,41 @@ def default_dump_path(kind: str, detail: str = "",
     return base / ("-".join(pieces) + ".bin")
 
 
+def scan_cells(grid: Sequence[Optional[bool]]) -> Tuple[List[int], List[str]]:
+    """Turn a probe map into per-cell codes and labels for the scan grid.
+
+    Codes: ``2`` = device, ``1`` = reserved address, ``0`` = probed and
+    silent, ``-1`` = not scanned. Labels follow i2cdetect conventions.
+    """
+    codes: List[int] = []
+    labels: List[str] = []
+    for addr in range(SCAN_SIZE):
+        state = grid[addr] if addr < len(grid) else None
+        if state is True:
+            codes.append(2)
+            labels.append(f"{addr:02x}")
+        elif state is False:
+            codes.append(0)
+            labels.append("--")
+        elif addr in RESERVED_ADDRESSES:
+            codes.append(1)
+            labels.append("uu")
+        else:
+            codes.append(-1)
+            labels.append("")
+    return codes, labels
+
+
+def scan_summary(grid: Sequence[Optional[bool]]) -> str:
+    """Human sentence for the addresses that acknowledged on the bus."""
+    found = [addr for addr, state in enumerate(grid) if state]
+    if not found:
+        return "No devices acknowledged"
+    addresses = ", ".join(f"0x{addr:02x}" for addr in found)
+    noun = "device" if len(found) == 1 else "devices"
+    return f"{len(found)} {noun} found: {addresses}"
+
+
 
 class SlintView:
     """Translate controller events into Slint window properties.
@@ -120,6 +156,7 @@ class SlintView:
         self.max_log_lines = max_log_lines
         self._lines: List[str] = []
         self._spi_capacity: Optional[int] = None
+        self._i2c_capacity: Optional[int] = None
         self._main_thread = threading.get_ident()
         self._pending: "queue.Queue[Callable[[], None]]" = queue.Queue()
         self._progress_started: Optional[float] = None
@@ -127,8 +164,19 @@ class SlintView:
         self._progress_label = ""
         self._progress_last_done = 0
         self._operation_active = False
+        self._models: List[object] = []
 
     # -- cross-thread plumbing -----------------------------------------
+    def _model(self, values: List[object]) -> object:
+        """Wrap a list as a Slint model for real windows, keep lists for fakes."""
+        if not hasattr(self.window, "__instance__"):
+            return values
+        import slint
+
+        model = slint.ListModel(values)
+        self._models.append(model)  # keep the model alive with the view
+        return model
+
     def post(self, action: Callable[[], None]) -> None:
         """Run ``action`` on the Slint thread, now or on the next drain."""
         if threading.get_ident() == self._main_thread:
@@ -203,7 +251,32 @@ class SlintView:
                     f"({capacity} bytes) from chip capacity"
                 )
         elif event.kind is EventKind.I2C_SCANNED:
-            self.log(f"I2C scan: {event.message}")
+            grid = event.payload if isinstance(event.payload, list) else []
+            codes, labels = scan_cells(grid)
+            self.window.i2c_scan_codes = self._model(codes)
+            self.window.i2c_scan_labels = self._model(labels)
+            self.window.i2c_scan_text = scan_summary(grid)
+            self.log(f"I2C scan: {event.message or 'no devices'}")
+        elif event.kind is EventKind.I2C_DETECTED:
+            info = event.payload
+            self.window.i2c_device_text = event.message
+            self.log(event.message)
+            capacity = getattr(info, "capacity", None)
+            if capacity and capacity != self._i2c_capacity:
+                self._i2c_capacity = capacity
+                self.window.i2c_length = str(capacity)
+                self.log(
+                    f"read length set to {human_size(capacity)} "
+                    f"({capacity} bytes) from EEPROM capacity"
+                )
+                addr_bytes = getattr(info, "addr_bytes", None)
+                page_size = getattr(info, "page_size", None)
+                if addr_bytes:
+                    self.window.i2c_addr_bytes = str(addr_bytes)
+                if page_size:
+                    self.window.i2c_page_size = str(page_size)
+        elif event.kind is EventKind.VERIFY_DONE:
+            self.log(event.message)
         elif event.kind is EventKind.WRITE_DONE:
             self.log(event.message)
 
@@ -341,7 +414,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         if runner.running:
             view.log("wait for the current operation to finish")
             return
-        window.i2c_connected = controller.connect_i2c()
+        speeds = list(SPEEDS)
+        index = min(max(window.i2c_speed_index, 0), len(speeds) - 1)
+        window.i2c_connected = controller.connect_i2c(speeds[index])
 
     def dismiss_onboarding() -> None:
         window.show_onboarding = False
@@ -582,6 +657,24 @@ def main(argv: Optional[List[str]] = None) -> int:
 
         run_task(work)
 
+    def detect_i2c() -> None:
+        try:
+            addr, addr_bytes, _ = i2c_params()
+        except ValueError as exc:
+            view.log(f"invalid I2C parameter: {exc}")
+            return
+
+        def work() -> None:
+            info = controller.i2c_detect(addr, addr_bytes=addr_bytes)
+            if info is not None:
+                view.post(lambda: view.log(f"detected {info.summary}"))
+
+        run_task(work)
+
+    def pick_i2c_address(addr: int) -> None:
+        window.i2c_addr = f"0x{addr:02x}"
+        view.log(f"target EEPROM set to 0x{addr:02x}")
+
     def read_i2c() -> None:
         try:
             addr, addr_bytes, page_size = i2c_params()
@@ -592,8 +685,20 @@ def main(argv: Optional[List[str]] = None) -> int:
             return
 
         def work() -> None:
+            read_length = length
+            if read_length == 0:
+                info = controller.i2c_detect(addr, addr_bytes=addr_bytes)
+                if info is None or not info.capacity:
+                    view.post(
+                        lambda: view.log(
+                            "capacity not detected; enter a length explicitly"
+                        )
+                    )
+                    return
+                read_length = info.capacity
             data = controller.i2c_read(
-                addr, offset, length, addr_bytes=addr_bytes, page_size=page_size
+                addr, offset, read_length,
+                addr_bytes=addr_bytes, page_size=page_size,
             )
             if data is None:
                 return
@@ -714,12 +819,40 @@ def main(argv: Optional[List[str]] = None) -> int:
 
         run_task(work)
 
+    def verify_i2c() -> None:
+        try:
+            addr, addr_bytes, page_size = i2c_params()
+            offset = parse_int(window.i2c_offset)
+        except ValueError as exc:
+            view.log(f"invalid I2C parameter: {exc}")
+            return
+        path = window.i2c_input.strip()
+        if not path:
+            view.log("no I2C input file selected")
+            return
+
+        def work() -> None:
+            try:
+                data = Path(path).read_bytes()
+            except OSError as exc:
+                view.post(lambda: view.log(f"cannot read {path}: {exc}"))
+                return
+            controller.i2c_verify(
+                addr, offset, data,
+                addr_bytes=addr_bytes, page_size=page_size,
+            )
+
+        run_task(work)
+
     window.probe_i2c = probe_i2c
+    window.detect_i2c = detect_i2c
+    window.pick_i2c_address = pick_i2c_address
     window.read_i2c = read_i2c
     window.save_i2c_read = save_i2c_read
     window.browse_i2c_output = browse_i2c_output
     window.load_i2c_dump = load_i2c_dump
     window.write_i2c = write_i2c
+    window.verify_i2c = verify_i2c
 
     drain_timer = slint.Timer()
     drain_timer.start(

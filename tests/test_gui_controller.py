@@ -83,6 +83,29 @@ class ControllerTests(unittest.TestCase):
         )
         self.assertTrue(any("EEPROM read" in line for line in logs), logs)
 
+    def test_i2c_detect_reports_geometry(self):
+        events = []
+        bus = FakeI2C()
+        bus.mem[0:256] = bytes(range(256))
+        ctl = FlasherController(on_event=events.append, i2c_factory=lambda: bus)
+        self.assertTrue(ctl.connect_i2c())
+        info = ctl.i2c_detect(0x50, addr_bytes=1)
+        ctl.close()
+        self.assertIsNotNone(info)
+        self.assertEqual(info.capacity, 256)
+        self.assertEqual(events[-1].kind, EventKind.I2C_DETECTED)
+        self.assertIn("0x50", events[-1].message)
+
+    def test_i2c_verify_emits_digest(self):
+        events = []
+        ctl = FlasherController(on_event=events.append, i2c_factory=FakeI2C)
+        self.assertTrue(ctl.connect_i2c())
+        ctl.i2c_write(0x50, 0, b"verify me", page_size=8)
+        digest = ctl.i2c_verify(0x50, 0, b"verify me", page_size=8)
+        ctl.close()
+        self.assertEqual(digest, hashlib.sha256(b"verify me").hexdigest())
+        self.assertIn(EventKind.VERIFY_DONE, [e.kind for e in events])
+
 
 if __name__ == "__main__":
     unittest.main()

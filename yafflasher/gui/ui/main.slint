@@ -1,4 +1,4 @@
-import { Button, CheckBox, HorizontalBox, Palette, ScrollView, TextEdit, VerticalBox } from "std-widgets.slint";
+import { Button, CheckBox, ComboBox, HorizontalBox, Palette, ScrollView, TextEdit, VerticalBox } from "std-widgets.slint";
 
 component Card inherits Rectangle {
     background: #111827;
@@ -225,16 +225,18 @@ component SpiWriteEraseCard inherits Card {
     }
 }
 
-component I2cBusCard inherits Card {
+component I2cDeviceCard inherits Card {
     in property <bool> connected;
     in property <bool> busy;
+    in property <string> device-text;
+    in-out property <int> speed-index: 1;
     callback connect-bus();
     callback scan-bus();
-    callback probe-address();
+    callback detect-eeprom();
 
-    SectionTitle { text: "Bus"; }
+    SectionTitle { text: "Device"; vertical-stretch: 0; }
     Hint {
-        text: "Connect in I2C mode, then scan the bus or probe a single address.";
+        text: "Connect the CH341 adapter in I2C mode, scan the bus, then detect the EEPROM to fill in its capacity.";
     }
     HorizontalBox {
         spacing: 8px;
@@ -249,82 +251,208 @@ component I2cBusCard inherits Card {
             clicked => { root.scan-bus(); }
         }
         Button {
-            text: "Probe address";
+            text: "Detect EEPROM";
             enabled: !root.busy && root.connected;
-            clicked => { root.probe-address(); }
+            clicked => { root.detect-eeprom(); }
+        }
+        Rectangle { horizontal-stretch: 1; background: transparent; }
+    }
+    HorizontalBox {
+        spacing: 10px;
+        Text {
+            text: "Bus speed";
+            color: #94a3b8;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+        ComboBox {
+            width: 130px;
+            model: ["20 kHz", "100 kHz", "400 kHz", "750 kHz"];
+            current-index: root.speed-index;
+            selected(value) => {
+                root.speed-index = value == "100 kHz" ? 1 : (value == "400 kHz" ? 2 : (value == "750 kHz" ? 3 : 0));
+            }
+        }
+        Text {
+            text: "(reconnect to apply)";
+            color: #64748b;
+            font-size: 11px;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.device-text;
+            color: #cbd5e1;
+            font-size: 13px;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
         }
     }
 }
 
-component I2cSettingsCard inherits Card {
+component ScanCell inherits Rectangle {
+    in property <int> code: -1;
+    in property <string> label: "";
+    callback picked();
+
+    height: 22px;
+    border-radius: 3px;
+    background: root.code == 2 ? #14532d : (root.code == 1 ? #1b2434 : #0f172a);
+    border-width: 1px;
+    border-color: root.code == 2 ? #22c55e : #293241;
+
+    Text {
+        text: root.label;
+        color: root.code == 2 ? #bbf7d0 : (root.code == 1 ? #64748b : #94a3b8);
+        font-size: 10px;
+        font-family: "monospace";
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    TouchArea {
+        clicked => { root.picked(); }
+    }
+}
+
+component I2cScanCard inherits Card {
+    in property <[int]> codes: [];
+    in property <[string]> labels: [];
+    in property <string> summary: "No scan yet";
+    callback pick(int);
+
+    property <[int]> columns: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+    property <[int]> rows: [0, 1, 2, 3, 4, 5, 6, 7];
+    property <[string]> column-labels: ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"];
+    property <[string]> row-labels: ["00", "10", "20", "30", "40", "50", "60", "70"];
+
+    SectionTitle { text: "Bus scanner"; vertical-stretch: 0; }
+    Hint {
+        text: "Sweeps 0x03–0x77 like i2cdetect. Click any green address to use it as the target EEPROM.";
+    }
+    HorizontalBox {
+        spacing: 2px;
+        Text { width: 26px; }
+        for col in root.columns : Text {
+            horizontal-stretch: 1;
+            text: root.column-labels[col];
+            color: #64748b;
+            font-size: 10px;
+            horizontal-alignment: center;
+        }
+    }
+    VerticalBox {
+        spacing: 2px;
+        for row in root.rows : HorizontalBox {
+            spacing: 2px;
+            Text {
+                width: 26px;
+                text: root.row-labels[row];
+                color: #64748b;
+                font-size: 10px;
+                font-family: "monospace";
+                vertical-alignment: center;
+            }
+            for col in root.columns : ScanCell {
+                horizontal-stretch: 1;
+                code: root.codes.length > row * 16 + col ? root.codes[row * 16 + col] : -1;
+                label: root.labels.length > row * 16 + col ? root.labels[row * 16 + col] : "";
+                picked => {
+                    if (root.codes.length > row * 16 + col && root.codes[row * 16 + col] == 2) {
+                        root.pick(row * 16 + col);
+                    }
+                }
+            }
+        }
+    }
+    HorizontalBox {
+        spacing: 14px;
+        Text {
+            text: root.summary;
+            color: #cbd5e1;
+            font-size: 12px;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        Text { text: "■ device"; color: #22c55e; font-size: 10px; vertical-alignment: center; }
+        Text { text: "-- free"; color: #94a3b8; font-size: 10px; vertical-alignment: center; }
+        Text { text: "uu reserved"; color: #64748b; font-size: 10px; vertical-alignment: center; }
+    }
+}
+
+component CompactField inherits VerticalBox {
+    in property <string> label: "";
+    in-out property <string> text;
+    spacing: 4px;
+
+    Text {
+        text: root.label;
+        color: #94a3b8;
+        font-size: 12px;
+    }
+    TextField {
+        text <=> root.text;
+    }
+}
+
+component I2cTargetCard inherits Card {
     in-out property <string> addr;
     in-out property <string> addr-bytes;
     in-out property <string> page-size;
 
-    SectionTitle { text: "EEPROM settings"; }
-    FieldRow {
-        label: "Device address";
-        TextField {
+    SectionTitle { text: "Target EEPROM"; vertical-stretch: 0; }
+    Hint {
+        text: "One address byte reaches 256 bytes; larger parts use 2. Page size comes from the datasheet (8, 16, 32 or 64 bytes).";
+    }
+    HorizontalBox {
+        spacing: 12px;
+        CompactField {
+            horizontal-stretch: 1;
+            label: "Device address";
             text <=> root.addr;
         }
-    }
-    FieldRow {
-        label: "Address bytes (1 or 2)";
-        TextField {
+        CompactField {
+            horizontal-stretch: 1;
+            label: "Address bytes (1 or 2)";
             text <=> root.addr-bytes;
         }
-    }
-    FieldRow {
-        label: "Page size";
-        TextField {
+        CompactField {
+            horizontal-stretch: 1;
+            label: "Page size (bytes)";
             text <=> root.page-size;
         }
     }
 }
 
-component I2cReadWriteCard inherits Card {
+component I2cReadCard inherits Card {
     in-out property <string> offset;
     in-out property <string> length;
-    in-out property <string> input;
     in-out property <string> output;
-    in-out property <bool> verify;
-    in-out property <bool> armed;
     in property <bool> connected;
     in property <bool> busy;
     in property <int> read-bytes;
-    callback load-dump();
     callback browse-output();
-    callback read-dump();
-    callback save-dump();
-    callback write-dump();
+    callback read();
+    callback save();
 
-    SectionTitle { text: "Read / write"; }
+    SectionTitle { text: "Read"; vertical-stretch: 0; }
     FieldRow {
+        vertical-stretch: 0;
         label: "Offset";
         TextField {
             text <=> root.offset;
         }
     }
     FieldRow {
-        label: "Length";
+        vertical-stretch: 0;
+        label: "Length (auto from chip)";
         TextField {
             text <=> root.length;
         }
     }
     FieldRow {
-        label: "Input file";
-        TextField {
-            text <=> root.input;
-        }
-        Button {
-            height: 32px;
-            text: "Load dump…";
-            enabled: !root.busy;
-            clicked => { root.load-dump(); }
-        }
-    }
-    FieldRow {
-        label: "Output file (blank = hex)";
+        vertical-stretch: 0;
+        label: "Save dump to";
         TextField {
             text <=> root.output;
         }
@@ -336,16 +464,53 @@ component I2cReadWriteCard inherits Card {
         }
     }
     HorizontalBox {
-        spacing: 10px;
+        vertical-stretch: 0;
+        spacing: 8px;
         Button {
+            height: 32px;
             text: "Read EEPROM";
             enabled: !root.busy && root.connected;
-            clicked => { root.read-dump(); }
+            clicked => { root.read(); }
         }
         Button {
+            height: 32px;
             text: "Save dump…";
             enabled: !root.busy && root.read-bytes > 0;
-            clicked => { root.save-dump(); }
+            clicked => { root.save(); }
+        }
+        Text {
+            text: root.read-bytes > 0 ? "\{root.read-bytes} bytes in memory" : "No dump read yet";
+            color: #94a3b8;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component I2cWriteVerifyCard inherits Card {
+    in-out property <string> input;
+    in-out property <bool> verify;
+    in-out property <bool> armed;
+    in property <bool> connected;
+    in property <bool> busy;
+    callback load-dump();
+    callback write();
+    callback verify-chip();
+
+    SectionTitle { text: "Write"; }
+    Hint {
+        text: "Always read a backup first. Write is disabled until you arm it explicitly.";
+    }
+    FieldRow {
+        label: "Input file";
+        TextField {
+            text <=> root.input;
+        }
+        Button {
+            height: 32px;
+            text: "Load dump…";
+            enabled: !root.busy;
+            clicked => { root.load-dump(); }
         }
     }
     HorizontalBox {
@@ -368,8 +533,29 @@ component I2cReadWriteCard inherits Card {
             height: 32px;
             text: "Write EEPROM";
             enabled: !root.busy && root.connected && root.armed;
-            clicked => { root.write-dump(); }
+            clicked => { root.write(); }
         }
+    }
+
+    Rectangle {
+        height: 1px;
+        background: #334155;
+    }
+
+    SectionTitle { text: "Verify"; }
+    Hint {
+        text: "Read the chip back and compare it with the input file. Nothing is written.";
+    }
+    HorizontalBox {
+        spacing: 10px;
+        Button {
+            horizontal-stretch: 0;
+            height: 32px;
+            text: "Verify against chip";
+            enabled: !root.busy && root.connected && root.input != "";
+            clicked => { root.verify-chip(); }
+        }
+        Rectangle { horizontal-stretch: 1; background: transparent; }
     }
 }
 
@@ -416,6 +602,11 @@ export component MainWindow inherits Window {
     in-out property <int> i2c-read-bytes: 0;
     in-out property <bool> i2c-verify: true;
     in-out property <bool> i2c-write-armed: false;
+    in-out property <int> i2c-speed-index: 1;
+    in-out property <string> i2c-device-text: "No EEPROM detected yet";
+    in-out property <[int]> i2c-scan-codes: [];
+    in-out property <[string]> i2c-scan-labels: [];
+    in-out property <string> i2c-scan-text: "Connect in I2C mode, then scan the bus.";
 
     in-out property <bool> show-onboarding: true;
     in-out property <bool> onboarding-dont-show: false;
@@ -435,12 +626,15 @@ export component MainWindow inherits Window {
     callback erase-spi-chip();
     callback connect-i2c();
     callback scan-i2c();
+    callback detect-i2c();
     callback probe-i2c();
     callback read-i2c();
     callback save-i2c-read();
     callback browse-i2c-output();
     callback load-i2c-dump();
     callback write-i2c();
+    callback verify-i2c();
+    callback pick-i2c-address(int);
     callback dismiss-onboarding();
     callback open-onboarding();
     callback dismiss-error();
@@ -596,6 +790,8 @@ export component MainWindow inherits Window {
                 spacing: 8px;
 
                 if !root.wide-layout : HorizontalBox {
+                    vertical-stretch: 0;
+                    height: 44px;
                     spacing: 8px;
                     Button {
                         text: "SPI NOR flash";
@@ -695,78 +891,92 @@ export component MainWindow inherits Window {
                 }
 
                 if root.current-tab == 1 : VerticalBox {
+                    vertical-stretch: 0;
                     padding: 6px;
                     spacing: 8px;
+
+                    I2cDeviceCard {
+                        vertical-stretch: 0;
+                        connected: root.i2c-connected;
+                        busy: root.busy;
+                        device-text: root.i2c-device-text;
+                        speed-index <=> root.i2c-speed-index;
+                        connect-bus => { root.connect-i2c(); }
+                        scan-bus => { root.scan-i2c(); }
+                        detect-eeprom => { root.detect-i2c(); }
+                    }
+
+                    I2cScanCard {
+                        vertical-stretch: 0;
+                        codes <=> root.i2c-scan-codes;
+                        labels <=> root.i2c-scan-labels;
+                        summary: root.i2c-scan-text;
+                        pick(addr) => { root.pick-i2c-address(addr); }
+                    }
+
+                    I2cTargetCard {
+                        vertical-stretch: 0;
+                        addr <=> root.i2c-addr;
+                        addr-bytes <=> root.i2c-addr-bytes;
+                        page-size <=> root.i2c-page-size;
+                    }
 
                     if root.wide-layout : HorizontalBox {
                         vertical-stretch: 0;
                         spacing: 8px;
-                        VerticalBox {
-                            horizontal-stretch: 1;
-                            spacing: 8px;
-                            I2cBusCard {
-                                connected: root.i2c-connected;
-                                busy: root.busy;
-                                connect-bus => { root.connect-i2c(); }
-                                scan-bus => { root.scan-i2c(); }
-                                probe-address => { root.probe-i2c(); }
-                            }
-                            I2cSettingsCard {
-                                addr <=> root.i2c-addr;
-                                addr-bytes <=> root.i2c-addr-bytes;
-                                page-size <=> root.i2c-page-size;
-                            }
-                        }
-                        I2cReadWriteCard {
+                        I2cReadCard {
+                            vertical-stretch: 0;
                             horizontal-stretch: 1;
                             offset <=> root.i2c-offset;
                             length <=> root.i2c-length;
-                            input <=> root.i2c-input;
                             output <=> root.i2c-output;
+                            connected: root.i2c-connected;
+                            busy: root.busy;
+                            read-bytes: root.i2c-read-bytes;
+                            browse-output => { root.browse-i2c-output(); }
+                            read => { root.read-i2c(); }
+                            save => { root.save-i2c-read(); }
+                        }
+                        I2cWriteVerifyCard {
+                            vertical-stretch: 0;
+                            horizontal-stretch: 1;
+                            input <=> root.i2c-input;
                             verify <=> root.i2c-verify;
                             armed <=> root.i2c-write-armed;
                             connected: root.i2c-connected;
                             busy: root.busy;
-                            read-bytes: root.i2c-read-bytes;
                             load-dump => { root.load-i2c-dump(); }
-                            browse-output => { root.browse-i2c-output(); }
-                            read-dump => { root.read-i2c(); }
-                            save-dump => { root.save-i2c-read(); }
-                            write-dump => { root.write-i2c(); }
+                            write => { root.write-i2c(); }
+                            verify-chip => { root.verify-i2c(); }
                         }
                     }
 
                     if !root.wide-layout : VerticalBox {
                         spacing: 8px;
-                        I2cBusCard {
-                            connected: root.i2c-connected;
-                            busy: root.busy;
-                            connect-bus => { root.connect-i2c(); }
-                            scan-bus => { root.scan-i2c(); }
-                            probe-address => { root.probe-i2c(); }
-                        }
-                        I2cSettingsCard {
-                            addr <=> root.i2c-addr;
-                            addr-bytes <=> root.i2c-addr-bytes;
-                            page-size <=> root.i2c-page-size;
-                        }
-                        I2cReadWriteCard {
+                        I2cReadCard {
+                            vertical-stretch: 0;
                             offset <=> root.i2c-offset;
                             length <=> root.i2c-length;
-                            input <=> root.i2c-input;
                             output <=> root.i2c-output;
+                            connected: root.i2c-connected;
+                            busy: root.busy;
+                            read-bytes: root.i2c-read-bytes;
+                            browse-output => { root.browse-i2c-output(); }
+                            read => { root.read-i2c(); }
+                            save => { root.save-i2c-read(); }
+                        }
+                        I2cWriteVerifyCard {
+                            vertical-stretch: 0;
+                            input <=> root.i2c-input;
                             verify <=> root.i2c-verify;
                             armed <=> root.i2c-write-armed;
                             connected: root.i2c-connected;
                             busy: root.busy;
-                            read-bytes: root.i2c-read-bytes;
                             load-dump => { root.load-i2c-dump(); }
-                            browse-output => { root.browse-i2c-output(); }
-                            read-dump => { root.read-i2c(); }
-                            save-dump => { root.save-i2c-read(); }
-                            write-dump => { root.write-i2c(); }
+                            write => { root.write-i2c(); }
+                            verify-chip => { root.verify-i2c(); }
+                            }
                         }
-                    }
                 }
 
             }
@@ -776,10 +986,10 @@ export component MainWindow inherits Window {
         VerticalBox {
             padding: 10px;
             padding-top: 0;
-            vertical-stretch: 1;
+            vertical-stretch: 0;
 
             Rectangle {
-                vertical-stretch: 1;
+                height: 170px;
                 background: #111827;
                 border-radius: 12px;
                 border-width: 1px;
