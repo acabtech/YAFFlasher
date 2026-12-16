@@ -2,6 +2,29 @@
 
 All notable changes to this project are documented here.
 
+## [0.1.3] - 2026-12-16
+
+### Added
+- The GUI header shows the running version next to the YAFFlasher
+  wordmark.
+- SPI and EEPROM read dumps are checksummed automatically: the SHA-256 is
+  logged in the Activity window (GUI) and printed to stderr (CLI) as soon
+  as the dump is read, before it is saved anywhere.
+- A completion chime plays when a hardware operation finishes, in the GUI
+  and in an interactive CLI. The sound is synthesized with the standard
+  library and played through the system player (PipeWire, PulseAudio,
+  ALSA, ffmpeg, or macOS `afplay`), falling back to the terminal bell. Set
+  `YAFFLASHER_SOUND=0` to silence it.
+
+### Changed
+- Environment variables now use the `YAFFLASHER_` prefix to match the
+  product name (`YAFFLASHER_SOUND`, `YAFFLASHER_E2E`, …).
+
+### Fixed
+- The release-test rate pacer restarts its timing when a phase label
+  repeats, and the chime synthesis clamps the final note to its buffer.
+- The completion-sound helper tolerates a missing or closed stderr.
+
 ## [0.1.2] - 2026-12-13
 
 Patch release adding the on-hardware release test.
@@ -11,9 +34,9 @@ Patch release adding the on-hardware release test.
   SPI NOR test chip, erases it, checks the blank state, and flashes the
   release image with verify enabled. It skips when the local test image,
   the CH341, or the chip is absent.
-- Optional pacing for the release test: `YAFFLASER_E2E_RATE_KIB` sets an
+- Optional pacing for the release test: `YAFFLASHER_E2E_RATE_KIB` sets an
   effective hardware rate (verified at ~60 KiB/s), and
-  `YAFFLASER_E2E_THROTTLE` keeps the half/quarter-speed form.
+  `YAFFLASHER_E2E_THROTTLE` keeps the half/quarter-speed form.
 
 ## [0.1.1] - 2026-12-13
 
