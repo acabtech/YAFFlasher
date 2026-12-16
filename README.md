@@ -177,19 +177,39 @@ yafflasher spi --backend spidev probe
 ### I2C EEPROM
 
 ```bash
-# Find devices
+# Scan the bus and print an i2cdetect-style grid
 yafflasher i2c scan
+
+# Machine-readable list of the addresses that acknowledged
+yafflasher i2c scan --plain
+
+# Detect chip capacity and suggested address width / page size
+yafflasher i2c detect --addr 0x50
 
 # Read 256 bytes from a 24C256 (2-byte addresses, 64-byte pages)
 yafflasher i2c read --addr 0x50 --addr-bytes 2 --length 256
+
+# Read the whole chip (length 0 uses the detected capacity)
+yafflasher i2c read --addr 0x50 --length 0 --output backup.bin
+
+# Verify the chip against a file without writing anything
+yafflasher i2c verify --addr 0x50 --addr-bytes 2 --input data.bin
 
 # Program from offset 0
 yafflasher i2c write --addr 0x50 --addr-bytes 2 --page-size 64 --input data.bin
 ```
 
-Use `--addr-bytes 1` for 24C01–24C16 and `--addr-bytes 2` for 24C32 and
-larger. Page sizes are typically 8/16 bytes for small parts and 32/64/128
-for larger ones — check the chip datasheet.
+`i2c scan` probes 0x03–0x77 (reserved addresses are shown as `uu` and are
+never touched), and `i2c detect` infers the storage size from the address
+wrap-around period. A blank chip that returns uniform data is reported as
+“size unknown” rather than guessed, so a later write cannot silently wrap
+into address 0.
+
+Use `--addr-bytes 1` for parts up to 256 bytes and `--addr-bytes 2` for
+larger ones. Page sizes are typically 8/16 bytes for small parts and 32/64/128
+for larger ones — check the chip datasheet. The GUI's **I2C EEPROM** tab
+offers the same scanner grid, one-click detection, and read / write+verify
+cards laid out like the SPI tab.
 
 ## Project layout
 

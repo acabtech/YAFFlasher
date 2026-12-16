@@ -25,12 +25,14 @@ yafflasher/
 ```
 
 - `operations.SpiService` / `I2cService` own the hardware session and expose
-  `probe`, `read`, `write`, `erase_*`, `scan`, `xfer`, with an optional
-  `progress(label, done, total)` callback.
+  `probe`, `read`, `write`, `erase_*`, `scan_grid`, `detect`, `verify`, `xfer`,
+  with an optional `progress(label, done, total)` callback.
 - `gui.controller.FlasherController` wraps those services and emits
   `Event(kind, message, done, total, payload)` objects
   (`LOG`, `BUSY`, `IDLE`, `PROGRESS`, `SPI_PROBED`, `I2C_SCANNED`,
-  `WRITE_DONE`, `ERROR`).
+  `I2C_DETECTED`, `WRITE_DONE`, `VERIFY_DONE`, `ERROR`). A scan event carries
+  the 128-entry address grid as its payload; the view maps it to the 16×8
+  cells.
 - A front end only has to (a) render events and (b) call controller methods.
   Swapping Tkinter for GTK or Slint is therefore a view-only change.
 - The Slint GUI runs hardware work on one worker thread at a time
@@ -125,6 +127,11 @@ Avoid Qt/wx/Flet for this project.
 - Phase 2: SPI read to hex/file, armed sector/chip erase
 - Phase 3: SPI write with optional verify and SHA-256 report
 - Phase 4: I2C EEPROM panel (probe/read/write, address-bytes, page size)
+- Phase 7: I2C panel mirrors the SPI layout — Device card with bus speed,
+  an i2cdetect-style 128-cell scanner grid (click a green address to select
+  it), Target EEPROM card, and wide Read | Write+Verify columns. Detecting
+  the chip fills in capacity, address width and page size; auto-length reads
+  use the detected capacity; verify reports the SHA-256 without writing.
 - Phase 5 (partial): modern card/tab layout, live status header, progress
   bar, first-run onboarding with a persisted "don't show again" preference,
   and a Help button to reopen it

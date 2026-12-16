@@ -2,6 +2,27 @@
 
 All notable changes to this project are documented here.
 
+## [Unreleased]
+
+### Added
+- `i2c scan` prints an i2cdetect-style 16×8 grid of 0x00–0x7F, marking
+  reserved addresses as `uu` and free ones as `--`; `--plain` keeps the
+  one-line address list. The sweep probes 0x03–0x77 like `i2cdetect`.
+- `i2c detect` identifies an EEPROM's storage size from its address
+  wrap-around period and suggests `--addr-bytes`, `--page-size` and
+  `--length`. Uniform (blank) chips report “size unknown” instead of being
+  guessed at.
+- `i2c verify` reads a range back and compares it with a file, printing the
+  SHA-256 and failing on mismatch; nothing is written.
+- `i2c read --length 0` reads the whole detected chip.
+- Writes use ACK polling with a datasheet-time fallback instead of fixed
+  sleeps, so write cycles finish as soon as the EEPROM is ready.
+- The GUI I2C tab now mirrors the SPI layout: Device card (connect / scan /
+  detect + bus speed), a clickable scanner grid, a Target EEPROM card, and
+  Read | Write+Verify columns. Detection fills in capacity, address width
+  and page size automatically, and current operations report verify
+  digests and detection results in the Activity log.
+
 ## [0.1.3] - 2026-12-16
 
 ### Added
