@@ -86,6 +86,18 @@ class FakeI2C:
     def scan(self, first: int, last: int):
         return [0x50]
 
+    def scan_grid(self, first: int = 0x03, last: int = 0x77, progress=None):
+        grid = [None] * 128
+        addresses = [
+            a for a in range(max(first, 0), min(last, 127) + 1)
+            if a not in (0x00, 0x01, 0x02, 0x07) and not 0x78 <= a <= 0x7F
+        ]
+        for done, addr in enumerate(addresses, 1):
+            grid[addr] = addr == 0x50
+            if progress:
+                progress(done, len(addresses))
+        return grid
+
     def set_speed(self, speed: int) -> None:
         self.speed = speed
 

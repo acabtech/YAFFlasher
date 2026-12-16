@@ -24,7 +24,15 @@ from typing import Callable, List, Optional, Sequence
 
 from .chips.spi_nor_ids import SpiNorID
 from .flash import NorFlash, STATUS_BUSY, STATUS_WEL
-from .i2c import CH341I2C, Eeprom, SPEEDS
+from .i2c import (
+    CH341I2C,
+    Eeprom,
+    EepromInfo,
+    SCAN_FIRST,
+    SCAN_LAST,
+    SPEEDS,
+    detect_eeprom,
+)
 from .spi import SPI
 
 ProgressCallback = Callable[[str, int, int], None]
@@ -264,8 +272,24 @@ class I2cService:
         return self._i2c  # type: ignore[return-value]
 
     # -- operations ----------------------------------------------------
-    def scan(self, first: int = 0x03, last: int = 0x77) -> List[int]:
+    def scan(self, first: int = SCAN_FIRST, last: int = SCAN_LAST) -> List[int]:
         return self.bus.scan(first, last)
+
+    def scan_grid(self, first: int = SCAN_FIRST, last: int = SCAN_LAST,
+                  progress: Optional[ProgressCallback] = None
+                  ) -> List[Optional[bool]]:
+        """Return an i2cdetect-style 128-entry ACK map."""
+        cb = None
+        if progress is not None:
+            def cb(done: int, total: int) -> None:
+                progress("scan", done, total)
+        return self.bus.scan_grid(first, last, progress=cb)
+
+    def detect(self, addr: int, addr_bytes: int = 1) -> Optional[EepromInfo]:
+        """Probe an address and infer the EEPROM's geometry."""
+        if addr_bytes not in (1, 2):
+            raise ValueError("address bytes must be 1 or 2")
+        return detect_eeprom(self.bus, addr, addr_bytes=addr_bytes)
 
     def probe(self, addr: int) -> bool:
         return self.bus.probe(addr)
@@ -285,18 +309,45 @@ class I2cService:
                 page_size: int) -> Eeprom:
         return Eeprom(self.bus, addr, addr_bytes=addr_bytes, page_size=page_size)
 
+    @staticmethod
+    def _check_offset(offset: int, length: int, addr_bytes: int) -> None:
+        limit = 1 << (8 * addr_bytes)
+        if offset < 0 or length < 0:
+            raise OperationError("offset and length must not be negative")
+        if offset + length > limit:
+            raise OperationError(
+                f"0x{offset:x}+0x{length:x} does not fit in {addr_bytes} "
+                f"address byte(s) (max {limit} bytes); use 2 address bytes "
+                "for EEPROMs above 2 KiB"
+            )
+
     def read(self, addr: int, offset: int, length: int,
              addr_bytes: int = 1, page_size: int = 8,
              progress: Optional[ProgressCallback] = None) -> bytes:
+        self._check_offset(offset, length, addr_bytes)
         cb = (lambda done, total: progress("read", done, total)) if progress else None
         return self._eeprom(addr, addr_bytes, page_size).read(
             offset, length, progress=cb
         )
 
+    def verify(self, addr: int, offset: int, data: bytes,
+               addr_bytes: int = 1, page_size: int = 8,
+               progress: Optional[ProgressCallback] = None) -> str:
+        """Read the EEPROM back and compare it with ``data``.
+
+        Returns the SHA-256 of the expected image; raises :class:`VerifyError`
+        when the read-back differs.
+        """
+        self._check_offset(offset, len(data), addr_bytes)
+        eeprom = self._eeprom(addr, addr_bytes, page_size)
+        cb = (lambda done, total: progress("verify", done, total)) if progress else None
+        return verify_readback(eeprom.read, offset, data, progress=cb)
+
     def write(self, addr: int, offset: int, data: bytes,
               addr_bytes: int = 1, page_size: int = 8,
               verify: bool = False,
               progress: Optional[ProgressCallback] = None) -> WriteResult:
+        self._check_offset(offset, len(data), addr_bytes)
         cb = (lambda done, total: progress("write", done, total)) if progress else None
         eeprom = self._eeprom(addr, addr_bytes, page_size)
         eeprom.write(offset, data, verify=False, progress=cb)

@@ -10,6 +10,7 @@ with NACK.
 from __future__ import annotations
 
 import time
+from dataclasses import dataclass
 from typing import Callable, List, Optional, Sequence, Tuple
 
 from .ch341_usb import (
@@ -37,9 +38,94 @@ SPEEDS = {
 
 Message = Tuple[int, bool, object]  # (7-bit address, is_read, data-or-length)
 
+#: Default address sweep, matching ``i2cdetect`` (7-bit range, no reserved IDs).
+SCAN_FIRST = 0x03
+SCAN_LAST = 0x77
+SCAN_SIZE = 0x80
+
+#: Addresses that are reserved by the I2C specification (or used for 10-bit
+#: addressing) and are therefore not probed by the scanner.
+RESERVED_ADDRESSES = frozenset(
+    list(range(0x00, 0x03)) + [0x07] + list(range(0x78, 0x80))
+)
+
+#: EEPROM capacities we can infer from the wrap-around period, in bytes.
+CAPACITY_CANDIDATES = (
+    128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144,
+)
+
 
 class I2CError(RuntimeError):
     pass
+
+
+@dataclass(frozen=True)
+class EepromInfo:
+    """What a heuristic EEPROM detection found on one address."""
+
+    address: int
+    capacity: Optional[int]
+    addr_bytes: int
+    page_size: int
+
+    @property
+    def summary(self) -> str:
+        if self.capacity is None:
+            size = "size unknown"
+        else:
+            size = human_size(self.capacity)
+        return (
+            f"0x{self.address:02x} · {size} · "
+            f"{self.addr_bytes}-byte address · {self.page_size} B pages"
+        )
+
+
+def human_size(n: int) -> str:
+    if n >= 1 << 20:
+        return f"{n / (1 << 20):g} MiB"
+    if n >= 1 << 10:
+        return f"{n / (1 << 10):g} KiB"
+    return f"{n} B"
+
+
+def suggested_page_size(capacity: Optional[int]) -> int:
+    """Typical 24-series page size for a capacity, used as a default."""
+    if capacity is None:
+        return 32
+    if capacity <= 512:
+        return 8
+    if capacity <= 2048:
+        return 16
+    if capacity <= 32768:
+        return 32
+    return 64
+
+
+def suggested_addr_bytes(capacity: Optional[int]) -> int:
+    """One address byte reaches 256 bytes; anything larger needs two."""
+    return 1 if capacity is not None and capacity <= 256 else 2
+
+
+def format_scan_grid(results: Sequence[Optional[bool]]) -> str:
+    """Render a 128-entry probe map the way ``i2cdetect`` does.
+
+    ``True`` is an ACK, ``False`` was probed but silent, and ``None`` was not
+    probed (reserved address or outside the requested range).
+    """
+    lines = ["    " + "".join(f"{col:>3x}" for col in range(16))]
+    for row in range(0, SCAN_SIZE, 16):
+        cells = []
+        for col in range(16):
+            addr = row + col
+            state = results[addr] if addr < len(results) else None
+            if state is True:
+                cells.append(f"{addr:02x}")
+            elif state is False:
+                cells.append("--")
+            else:
+                cells.append("  ")
+        lines.append(f"{row:02x}: " + "".join(f"{cell:>3}" for cell in cells))
+    return "\n".join(lines)
 
 
 def build_stream(messages: Sequence[Message]) -> Tuple[bytes, int]:
@@ -171,8 +257,29 @@ class CH341I2C:
             return False
         return bool(status) and not (status[0] & 0x80)
 
-    def scan(self, first: int = 0x03, last: int = 0x77) -> List[int]:
+    def scan(self, first: int = SCAN_FIRST, last: int = SCAN_LAST) -> List[int]:
         return [addr for addr in range(first, last + 1) if self.probe(addr)]
+
+    def scan_grid(self, first: int = SCAN_FIRST, last: int = SCAN_LAST,
+                  progress: Optional[Callable[[int, int], None]] = None
+                  ) -> List[Optional[bool]]:
+        """Probe a range and return a 128-entry map for an i2cdetect view.
+
+        Entries are ``True`` (ACK), ``False`` (probed, silent) or ``None``
+        (reserved or outside the range). ``progress`` receives
+        ``(addresses_done, addresses_total)``.
+        """
+        first = max(first, 0)
+        last = min(last, SCAN_SIZE - 1)
+        results: List[Optional[bool]] = [None] * SCAN_SIZE
+        addresses = [a for a in range(first, last + 1)
+                     if a not in RESERVED_ADDRESSES]
+        total = len(addresses)
+        for done, addr in enumerate(addresses, 1):
+            results[addr] = self.probe(addr)
+            if progress is not None:
+                progress(done, total)
+        return results
 
 
 class Eeprom:
@@ -216,8 +323,47 @@ class Eeprom:
         if (offset % self.page_size) + len(data) > self.page_size:
             raise ValueError("page write crosses page boundary")
         self.i2c.transfer([(self.addr, False, self._address(offset) + bytes(data))])
-        #EEPROMs do not ACK during the internal write cycle; wait it out.
+        self._wait_write_cycle()
+
+    def _wait_write_cycle(self) -> None:
+        """Wait for the internal write cycle, using ACK polling when possible.
+
+        EEPROMs NACK while they are busy, so polling turns the worst-case
+        fixed delay into the shortest safe one. If polling is inconclusive,
+        fall back to the datasheet write-cycle time.
+        """
+        worst = max(0.05, self.write_cycle_ms / 1000.0 * 4)
+        deadline = time.monotonic() + worst
+        while time.monotonic() < deadline:
+            if self.i2c.probe(self.addr):
+                return
+            time.sleep(0.001)
         time.sleep(self.write_cycle_ms / 1000.0)
+
+    def detect_capacity(self, limit: int = 0) -> Optional[int]:
+        """Infer capacity from where reads wrap around.
+
+        Small blank EEPROMs are all ``0xFF`` and cannot be distinguished; in
+        that case (and for genuinely uniform data) ``None`` is returned.
+        One-byte addressing can only express 256 offsets, so capacities above
+        that need ``addr_bytes=2``.
+        """
+        if limit <= 0:
+            limit = min(4096, 1 << (8 * self.addr_bytes))
+        sample = self.read(0, limit)
+        if len(set(sample)) <= 1:
+            # A blank or uniform EEPROM gives no wrap signal; guessing could
+            # make a later write wrap into address 0, so stay honest.
+            return None
+        for capacity in CAPACITY_CANDIDATES:
+            if capacity >= len(sample):
+                break
+            if all(sample[i] == sample[i % capacity]
+                   for i in range(capacity, len(sample))):
+                return capacity
+        if self.addr_bytes == 1:
+            return 256
+        return None
 
     def write(self, offset: int, data: bytes, verify: bool = True,
               progress: Optional[Callable[[int, int], None]] = None) -> None:
@@ -232,3 +378,22 @@ class Eeprom:
                 progress(pos, total)
         if verify and self.read(offset, len(data)) != bytes(data):
             raise I2CError("EEPROM verify failed")
+
+
+def detect_eeprom(i2c: CH341I2C, addr: int, addr_bytes: int = 1) -> Optional[EepromInfo]:
+    """Probe one address and infer EEPROM geometry.
+
+    Returns ``None`` when nothing ACKs. The capacity is inferred from the
+    read wrap-around; page size and address width are sensible defaults for
+    that capacity, not chip IDs (24-series EEPROMs have no ID register).
+    """
+    if not i2c.probe(addr):
+        return None
+    eeprom = Eeprom(i2c, addr, addr_bytes=addr_bytes, page_size=8)
+    capacity = eeprom.detect_capacity()
+    return EepromInfo(
+        address=addr,
+        capacity=capacity,
+        addr_bytes=suggested_addr_bytes(capacity) if capacity else addr_bytes,
+        page_size=suggested_page_size(capacity),
+    )
