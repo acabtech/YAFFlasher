@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import sys
 import unittest
 from pathlib import Path
@@ -55,6 +56,32 @@ class ControllerTests(unittest.TestCase):
         ctl = FlasherController(on_event=events.append)
         self.assertIsNone(ctl.spi_probe())
         self.assertEqual(events[-1].kind, EventKind.ERROR)
+
+    def test_spi_read_logs_checksum(self):
+        events = []
+        ctl = FlasherController(on_event=events.append, spi_factory=FakeSPI)
+        self.assertTrue(ctl.connect_spi())
+        data = ctl.spi_read(0, 16)
+        ctl.close()
+        self.assertEqual(data, b"\xff" * 16)
+        logs = [e.message for e in events if e.kind is EventKind.LOG]
+        self.assertTrue(
+            any(hashlib.sha256(data).hexdigest() in line for line in logs), logs
+        )
+        self.assertTrue(any("SPI read" in line for line in logs), logs)
+
+    def test_i2c_read_logs_checksum(self):
+        events = []
+        ctl = FlasherController(on_event=events.append, i2c_factory=FakeI2C)
+        self.assertTrue(ctl.connect_i2c())
+        data = ctl.i2c_read(0x50, 0, 8)
+        ctl.close()
+        self.assertEqual(data, b"\xff" * 8)
+        logs = [e.message for e in events if e.kind is EventKind.LOG]
+        self.assertTrue(
+            any(hashlib.sha256(data).hexdigest() in line for line in logs), logs
+        )
+        self.assertTrue(any("EEPROM read" in line for line in logs), logs)
 
 
 if __name__ == "__main__":

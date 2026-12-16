@@ -7,14 +7,21 @@ shared ``_verify_readback`` helper: success, mismatch, and digest output.
 from __future__ import annotations
 
 import hashlib
+import io
 import os
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from yafflasher.__main__ import _build_parser, _verify_readback, main
+from yafflasher.__main__ import (  # noqa: E402
+    _build_parser,
+    _output,
+    _verify_readback,
+    main,
+)
 from yafflasher.flash import NorFlash
 from yafflasher.i2c import Eeprom
 
@@ -151,6 +158,27 @@ class TestUnalignedPageWrites(unittest.TestCase):
         data = bytes(range(16))
         eeprom.write(1, data)
         self.assertEqual(bytes(eeprom.i2c.mem[1:1 + len(data)]), data)
+
+
+class TestReadOutputChecksum(unittest.TestCase):
+    def test_checksum_is_reported_before_the_dump(self):
+        data = b"\x01\x02\x03\x04"
+        with redirect_stdout(io.StringIO()) as out, \
+                redirect_stderr(io.StringIO()) as err:
+            _output(data, None)
+        self.assertIn(hashlib.sha256(data).hexdigest(), err.getvalue())
+        self.assertIn("read 4 bytes", err.getvalue())
+        self.assertIn("00000000", out.getvalue())
+
+    def test_checksum_is_reported_before_saving(self):
+        data = b"saved bytes"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "dump.bin")
+            with redirect_stderr(io.StringIO()) as err:
+                _output(data, path)
+            with open(path, "rb") as f:
+                self.assertEqual(f.read(), data)
+        self.assertIn(hashlib.sha256(data).hexdigest(), err.getvalue())
 
 
 class TestCliEndToEnd(unittest.TestCase):

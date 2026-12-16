@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import sys
 from typing import Callable
 
 from . import __version__
 from .i2c import CH341I2C, SPEEDS
+from .notify import play_completion_sound
 from .operations import (
     I2cService,
     OperationError,
@@ -110,6 +112,10 @@ def _verify_readback(read_fn: Callable[[int, int], bytes], offset: int,
 
 
 def _output(data: bytes, path: str | None) -> None:
+    print(
+        f"read {len(data)} bytes, SHA-256 {hashlib.sha256(data).hexdigest()}",
+        file=sys.stderr,
+    )
     if path:
         with open(path, "wb") as f:
             f.write(data)
@@ -118,10 +124,29 @@ def _output(data: bytes, path: str | None) -> None:
         _dump(data)
 
 
+def _sound_enabled() -> bool:
+    """Play the completion sound only for an interactive terminal."""
+    try:
+        if not sys.stderr.isatty():
+            return False
+    except (AttributeError, ValueError):
+        return False
+    return os.environ.get("YAFFLASHER_SOUND", "1").lower() not in (
+        "0", "off", "no", "false"
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     _require_root()
+    try:
+        return _dispatch(args)
+    finally:
+        if _sound_enabled():
+            play_completion_sound(bell=False)
 
+
+def _dispatch(args: argparse.Namespace) -> int:
     if args.transport == "spi":
         with SpiService(backend=args.backend) as spi:
             print(f"interface: {spi.spi!r}", file=sys.stderr)

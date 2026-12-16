@@ -32,7 +32,7 @@ test:
 # Needs root/USB access and the local image under tests/assets/ (see
 # CONTRIBUTING.md). Skips cleanly when the image or hardware is absent.
 e2e:
-	YAFFLASER_E2E=1 $(PYTHON) -m unittest discover -s tests -p 'test_e2e_release.py' -v
+	YAFFLASHER_E2E=1 $(PYTHON) -m unittest discover -s tests -p 'test_e2e_release.py' -v
 
 clean:
 	rm -rf .pytest_cache .mypy_cache build dist *.egg-info

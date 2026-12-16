@@ -21,6 +21,7 @@ import sys
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -37,11 +38,11 @@ SECTOR_SIZE = 4096
 
 
 def _enabled() -> bool:
-    return os.environ.get("YAFFLASER_E2E") == "1"
+    return os.environ.get("YAFFLASHER_E2E") == "1"
 
 
 def _image_path() -> Path:
-    return Path(os.environ.get("YAFFLASER_E2E_IMAGE", DEFAULT_IMAGE))
+    return Path(os.environ.get("YAFFLASHER_E2E_IMAGE", DEFAULT_IMAGE))
 
 
 # Full-speed CH341 SPI throughput measured on the test setup (~118 KiB/s).
@@ -51,14 +52,14 @@ _FULL_SPEED_BYTES_PER_S = 118 * 1024
 def _target_bytes_per_s() -> float:
     """Effective hardware rate, or 0 for full speed.
 
-    ``YAFFLASER_E2E_RATE_KIB`` sets it directly (60 = ~60 KiB/s).
-    ``YAFFLASER_E2E_THROTTLE`` is the older factor form: 2 = half,
+    ``YAFFLASHER_E2E_RATE_KIB`` sets it directly (60 = ~60 KiB/s).
+    ``YAFFLASHER_E2E_THROTTLE`` is the older factor form: 2 = half,
     4 = quarter of the measured full speed.
     """
-    rate = os.environ.get("YAFFLASER_E2E_RATE_KIB")
+    rate = os.environ.get("YAFFLASHER_E2E_RATE_KIB")
     if rate is not None:
         return max(0.0, float(rate)) * 1024
-    factor = max(1.0, float(os.environ.get("YAFFLASER_E2E_THROTTLE", "1")))
+    factor = max(1.0, float(os.environ.get("YAFFLASHER_E2E_THROTTLE", "1")))
     return 0.0 if factor <= 1 else _FULL_SPEED_BYTES_PER_S / factor
 
 
@@ -76,15 +77,20 @@ class _Pacer:
         self.label: str | None = None
         self.started = 0.0
         self.done_at_start = 0
+        self.last_done = 0
 
     def __call__(self, label: str, done: int, total: int) -> None:
         if self.bytes_per_s <= 0:
             return
         now = time.monotonic()
-        if label != self.label:
+        if label != self.label or done < self.last_done:
+            # A new phase, or the same label restarted for another chip
+            # operation: time it from here instead of inheriting the
+            # previous phase's elapsed time.
             self.label = label
             self.started = now
             self.done_at_start = 0
+        self.last_done = done
         expected = (done - self.done_at_start) / self.bytes_per_s
         elapsed = now - self.started
         if expected > elapsed:
@@ -115,7 +121,32 @@ def _describe_mismatch(expected: bytes, actual: bytes,
     return "\n".join(lines)
 
 
-@unittest.skipUnless(_enabled(), "set YAFFLASER_E2E=1 to run the hardware test")
+class PacerTests(unittest.TestCase):
+    """The rate pacer must time each phase, including repeated labels."""
+
+    def test_repeated_label_is_paced_from_its_own_start(self):
+        pacer = _Pacer(1000.0)
+        clock = [0.0]
+        sleeps = []
+
+        def fake_sleep(seconds: float) -> None:
+            sleeps.append(seconds)
+            clock[0] += seconds
+
+        with patch.object(time, "monotonic", side_effect=lambda: clock[0]), \
+                patch.object(time, "sleep", side_effect=fake_sleep):
+            pacer("read", 1000, 2000)  # 1 s expected; clock advances to 1.0
+            pacer("read", 200, 2000)   # same label but restarted: 0.2 s
+        self.assertEqual(sleeps, [1.0, 0.2])
+
+    def test_full_speed_never_sleeps(self):
+        pacer = _Pacer(0.0)
+        with patch.object(time, "sleep") as sleep:
+            pacer("read", 4096, 4096)
+        sleep.assert_not_called()
+
+
+@unittest.skipUnless(_enabled(), "set YAFFLASHER_E2E=1 to run the hardware test")
 class TestReleaseFlashE2E(unittest.TestCase):
     """Detect, erase, and flash the 1 MiB release image with verify."""
 
@@ -128,11 +159,11 @@ class TestReleaseFlashE2E(unittest.TestCase):
                 "(see CONTRIBUTING.md; it is gitignored)"
             )
         if os.geteuid() != 0 and not os.environ.get(
-            "YAFFLASER_E2E_ALLOW_UNPRIVILEGED"
+            "YAFFLASHER_E2E_ALLOW_UNPRIVILEGED"
         ):
             raise unittest.SkipTest(
                 "root is required for USB access; run sudo -E make e2e "
-                "(or set YAFFLASER_E2E_ALLOW_UNPRIVILEGED=1 with udev rules)"
+                "(or set YAFFLASHER_E2E_ALLOW_UNPRIVILEGED=1 with udev rules)"
             )
         cls.image = image.read_bytes()
 
@@ -166,7 +197,7 @@ class TestReleaseFlashE2E(unittest.TestCase):
         # blank check so the flash+verify step still runs and both results
         # are reported together -- a flaky read path can make either fail.
         self.spi.erase_chip(
-            timeout=float(os.environ.get("YAFFLASER_E2E_ERASE_TIMEOUT", "300"))
+            timeout=float(os.environ.get("YAFFLASHER_E2E_ERASE_TIMEOUT", "300"))
         )
         blank = self.spi.read(
             0, EXPECTED_CAPACITY, progress=_throttled_progress

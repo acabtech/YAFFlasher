@@ -383,6 +383,7 @@ export component MainWindow inherits Window {
 
     init => { Palette.color-scheme = ColorScheme.dark; }
 
+    in property <string> version: "";
     in-out property <string> status-text: "Disconnected";
     in-out property <string> device-text: "No SPI device probed yet";
     in-out property <string> log-text: "";
@@ -487,6 +488,13 @@ export component MainWindow inherits Window {
                             width: 178px;
                             height: 52px;
                             image-fit: contain;
+                        }
+                        Text {
+                            text: root.version;
+                            color: #64748b;
+                            font-size: 13px;
+                            font-weight: 600;
+                            vertical-alignment: bottom;
                         }
                     }
                 }

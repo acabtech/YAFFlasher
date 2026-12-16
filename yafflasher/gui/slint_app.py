@@ -23,6 +23,8 @@ from typing import Callable, List, Optional, Tuple
 from .controller import Event, EventKind, FlasherController
 from .dialogs import has_file_dialog, pick_open_file, pick_save_file
 from .settings import onboarding_enabled, set_onboarding_enabled
+from .. import __version__
+from ..notify import play_completion_sound
 
 UI_PATH = Path(__file__).resolve().parent / "ui" / "main.slint"
 
@@ -124,6 +126,7 @@ class SlintView:
         self._progress_last = 0.0
         self._progress_label = ""
         self._progress_last_done = 0
+        self._operation_active = False
 
     # -- cross-thread plumbing -----------------------------------------
     def post(self, action: Callable[[], None]) -> None:
@@ -162,6 +165,7 @@ class SlintView:
             self.log(f"ERROR: {event.message}")
         elif event.kind is EventKind.BUSY:
             self.window.busy = True
+            self._operation_active = True
             self.window.status_text = event.message
             self._progress_started = None
             self._progress_last = 0.0
@@ -173,6 +177,9 @@ class SlintView:
         elif event.kind is EventKind.IDLE:
             self.window.busy = False
             self.window.status_text = "Ready"
+            if self._operation_active:
+                self._operation_active = False
+                play_completion_sound(bell=False)
             if self._progress_started is None:
                 # probe/erase and other steps without byte progress
                 self.window.progress_value = 0
@@ -296,6 +303,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     components = slint.load_file(str(UI_PATH))
     window = components.MainWindow()
+    window.version = f"v{__version__}"
     view = SlintView(window)
     controller = FlasherController(on_event=view.handle)
     runner = TaskRunner(view.post)

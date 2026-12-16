@@ -119,6 +119,25 @@ class SlintViewTests(unittest.TestCase):
         view.handle(Event(EventKind.IDLE, "read"))
         self.assertEqual(window.progress_text, final)
 
+    def test_completion_sound_plays_once_per_operation(self):
+        window = fake_window()
+        view = SlintView(window)
+        with patch("yafflasher.gui.slint_app.play_completion_sound") as sound:
+            view.handle(Event(EventKind.BUSY, "read"))
+            view.handle(Event(EventKind.IDLE, "read"))
+            sound.assert_called_once_with(bell=False)
+            view.handle(Event(EventKind.IDLE, "read"))
+            sound.assert_called_once()
+
+    def test_error_still_ends_with_completion_sound(self):
+        window = fake_window()
+        view = SlintView(window)
+        with patch("yafflasher.gui.slint_app.play_completion_sound") as sound:
+            view.handle(Event(EventKind.BUSY, "write"))
+            view.handle(Event(EventKind.ERROR, "write: boom"))
+            view.handle(Event(EventKind.IDLE, "write"))
+            sound.assert_called_once_with(bell=False)
+
     def test_log_is_bounded(self):
         window = fake_window()
         view = SlintView(window, max_log_lines=3)

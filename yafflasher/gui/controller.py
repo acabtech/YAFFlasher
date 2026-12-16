@@ -14,6 +14,7 @@ Tkinter, GTK and Slint a view-only change.
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 from enum import Enum
 from typing import Callable, List, Optional
@@ -79,6 +80,14 @@ class FlasherController:
             )
 
         return report
+
+    def _log_checksum(self, label: str, data: bytes) -> None:
+        """Report a dump's SHA-256 before it is saved anywhere."""
+        digest = hashlib.sha256(data).hexdigest()
+        self._emit(
+            EventKind.LOG,
+            f"{label} read SHA-256 {digest} ({len(data)} bytes)",
+        )
 
     def _run(self, label: str, action: Callable[[], object]) -> object:
         self._emit(EventKind.BUSY, label)
@@ -156,10 +165,13 @@ class FlasherController:
         if self._spi is None:
             self._emit(EventKind.ERROR, "SPI not connected")
             return None
-        return self._run(  # type: ignore[return-value]
+        data = self._run(  # type: ignore[assignment]
             "read",
             lambda: self._spi.read(offset, length, progress=self._progress("read")),
         )
+        if isinstance(data, bytes):
+            self._log_checksum("SPI", data)
+        return data
 
     def spi_erase_sector(self, offset: int) -> bool:
         if self._spi is None:
@@ -229,7 +241,7 @@ class FlasherController:
         if self._i2c is None:
             self._emit(EventKind.ERROR, "I2C not connected")
             return None
-        return self._run(  # type: ignore[return-value]
+        data = self._run(  # type: ignore[assignment]
             "EEPROM read",
             lambda: self._i2c.read(
                 addr, offset, length,
@@ -237,6 +249,9 @@ class FlasherController:
                 progress=self._progress("read"),
             ),
         )
+        if isinstance(data, bytes):
+            self._log_checksum("EEPROM", data)
+        return data
 
     def i2c_write(self, addr: int, offset: int, data: bytes,
                   addr_bytes: int = 1, page_size: int = 8,
