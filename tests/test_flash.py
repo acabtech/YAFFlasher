@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from yafflasher.flash import NorFlash  # noqa: E402
+from yafflasher.flash import ChipInfo, NorFlash  # noqa: E402
 
 
 class FakeSPI:
@@ -28,6 +28,11 @@ class FlashCommandTests(unittest.TestCase):
         info = self.flash.jedec_id()
         self.assertEqual(self.spi.sent[0], bytes.fromhex("9f 00 00 00"))
         self.assertEqual(info.jedec, b"\xff\xff\xff")
+
+    def test_density_includes_0x12(self):
+        # 0x12 is a real density (256 KiB, e.g. W25Q20), not "unknown".
+        self.assertEqual(ChipInfo(0xEF, 0x40, 0x12).density_bytes, 256 * 1024)
+        self.assertIsNone(ChipInfo(0xEF, 0x40, 0x11).density_bytes)
 
     def test_read(self):
         self.flash.read(0x123456, 3)

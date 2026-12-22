@@ -164,6 +164,21 @@ class SpiServiceTests(unittest.TestCase):
         self.assertIn("1 MiB", str(caught.exception))
         self.assertEqual(len(fake.mem), 4096)  # nothing was programmed
 
+    def test_write_past_0x12_chip_capacity_is_refused(self):
+        # JEDEC ef 40 12 is a 256 KiB W25Q20; capacity_id 0x12 used to
+        # decode as unknown, which silently disabled the overflow guard.
+        class SmallChipSPI(FakeSPI):
+            def xfer(self, tx, delay=0):
+                if bytes(tx)[0] == 0x9F:
+                    return b"\x00\xef\x40\x12"
+                return super().xfer(tx, delay)
+
+        fake = SmallChipSPI()
+        with SpiService(spi_factory=lambda: fake) as spi:
+            with self.assertRaises(OperationError) as caught:
+                spi.write(0x40000, b"hello")
+        self.assertIn("256 KiB", str(caught.exception))
+
     def test_write_within_capacity_is_allowed(self):
         fake = FakeSPI()
         with SpiService(spi_factory=lambda: fake) as spi:

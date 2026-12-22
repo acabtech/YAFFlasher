@@ -23,6 +23,13 @@ class TestSpiNorIDs(unittest.TestCase):
         self.assertEqual(cid.capacity_bytes, 1024 * 1024)
         self.assertEqual(cid.capacity_human, "1 MiB")
 
+    def test_w25q20_decode_uses_0x12_density(self) -> None:
+        # 256 KiB part: capacity_id 0x12 == 2^18 bytes
+        cid = SpiNorID(bytes.fromhex("ef4012"))
+        self.assertEqual(cid.part_name, "W25Q20")
+        self.assertEqual(cid.capacity_bytes, 256 * 1024)
+        self.assertEqual(cid.capacity_human, "256 KiB")
+
     def test_unknown_capacity_id_generic(self) -> None:
         cid = SpiNorID(bytes.fromhex("efab55"))
         self.assertIsNone(cid.part_name)

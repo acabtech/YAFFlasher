@@ -5,7 +5,7 @@ IDs are reliable for SPI NOR, so a static table gives a human-readable
 with a CH341 (Winbond, GigaDevice, Macronix, Micron, and a few others).
 Unknown IDs still decode generically: manufacturer byte lookup when the
 (manufacturer, type) pair is not in the table, and the standard capacity
-encoding (``1 << capacity_id`` for 0x13..0x3F).
+encoding (``1 << capacity_id`` for 0x12..0x3F).
 """
 
 from __future__ import annotations
@@ -58,7 +58,7 @@ MANUFACTURERS: dict[int, str] = {
 _PARTS: dict[Tuple[int, int, int], str] = {}
 
 # Per-part densities for chips whose capacity_id does not follow the
-# standard log2 encoding (0x13..0x3F).
+# standard log2 encoding (0x12..0x3F).
 _PART_SIZES: dict[Tuple[int, int, int], int] = {}
 
 
@@ -212,7 +212,7 @@ class SpiNorID:
         )
         if size is not None:
             return size
-        if 0x13 <= self.capacity_id <= 0x3F:
+        if 0x12 <= self.capacity_id <= 0x3F:
             return 1 << self.capacity_id
         return None
 

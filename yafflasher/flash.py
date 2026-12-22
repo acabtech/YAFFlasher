@@ -44,7 +44,7 @@ class ChipInfo:
 
     @property
     def density_bytes(self) -> Optional[int]:
-        if self.capacity_id < 0x13 or self.capacity_id > 0x3F:
+        if self.capacity_id < 0x12 or self.capacity_id > 0x3F:
             return None
         return 1 << self.capacity_id
 
