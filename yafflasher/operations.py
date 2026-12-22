@@ -191,10 +191,23 @@ class SpiService:
 
     def read(self, offset: int, length: int,
              progress: Optional[ProgressCallback] = None) -> bytes:
+        if offset < 0 or length < 0:
+            raise OperationError("read offset and length must not be negative")
+        end = offset + length
+        if end > 0x1000000:
+            raise OperationError(
+                f"read of {_human_bytes(length)} at 0x{offset:06x} "
+                f"ends at 0x{end:06x}, past the 24-bit (16 MiB) address space"
+            )
         cb = (lambda done, total: progress("read", done, total)) if progress else None
         return self.flash.read(offset, length, progress=cb)
 
     def erase_sector(self, offset: int) -> None:
+        if not 0 <= offset <= 0xFFFFFF:
+            raise OperationError(
+                f"erase offset 0x{offset:x} is outside the 24-bit "
+                "(16 MiB) address space"
+            )
         self.flash.erase_sector(offset)
 
     def erase_chip(self, timeout: float = 300.0) -> None:

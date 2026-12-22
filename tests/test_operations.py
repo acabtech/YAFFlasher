@@ -126,6 +126,31 @@ class SpiServiceTests(unittest.TestCase):
             with self.assertRaises(VerifyError):
                 spi.write(0, b"hello", verify=True)
 
+    def test_read_rejects_negative_and_overflow(self):
+        fake = FakeSPI()
+        with SpiService(spi_factory=lambda: fake) as spi:
+            with self.assertRaises(OperationError) as caught:
+                spi.read(-1, 16)
+            self.assertIn("must not be negative", str(caught.exception))
+            with self.assertRaises(OperationError) as caught:
+                spi.read(0, -1)
+            with self.assertRaises(OperationError) as caught:
+                spi.read(0xFFFFF0, 32)
+            self.assertIn("16 MiB", str(caught.exception))
+        self.assertEqual(fake.mem, b"\xff" * len(fake.mem))  # nothing read
+
+    def test_read_at_the_16mib_boundary_is_allowed(self):
+        with SpiService(spi_factory=lambda: FakeSPI(size=1 << 24)) as spi:
+            self.assertEqual(spi.read(0xFFFFF0, 0x10), b"\xff" * 0x10)
+
+    def test_erase_sector_rejects_out_of_range_offset(self):
+        fake = FakeSPI()
+        with SpiService(spi_factory=lambda: fake) as spi:
+            for offset in (-1, 0x1000000):
+                with self.assertRaises(OperationError):
+                    spi.erase_sector(offset)
+        self.assertEqual(fake.mem, b"\xff" * len(fake.mem))  # nothing erased
+
     def test_progress_is_reported(self):
         events = []
         with SpiService(spi_factory=FakeSPI) as spi:

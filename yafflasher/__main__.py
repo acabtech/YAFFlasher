@@ -168,13 +168,20 @@ def _dispatch(args: argparse.Namespace) -> int:
                 print(result.chip)
                 print(result.status_text)
             elif args.command == "read":
-                _output(spi.read(args.offset, args.length), args.output)
+                try:
+                    data = spi.read(args.offset, args.length)
+                except OperationError as exc:
+                    sys.exit(f"read refused: {exc}")
+                _output(data, args.output)
             elif args.command == "erase":
                 if args.chip:
                     spi.erase_chip(timeout=args.erase_timeout)
                     print("chip erased")
                 else:
-                    spi.erase_sector(args.offset)
+                    try:
+                        spi.erase_sector(args.offset)
+                    except OperationError as exc:
+                        sys.exit(f"erase refused: {exc}")
                     print(f"sector at 0x{args.offset:06x} erased")
             elif args.command == "write":
                 with open(args.input, "rb") as f:
