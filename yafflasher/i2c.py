@@ -287,6 +287,8 @@ class Eeprom:
 
     def __init__(self, i2c: CH341I2C, addr: int, addr_bytes: int = 1,
                  page_size: int = 8, write_cycle_ms: float = 5.0) -> None:
+        if page_size < 1:
+            raise ValueError("page size must be a positive number of bytes")
         self.i2c = i2c
         self.addr = addr
         self.addr_bytes = addr_bytes

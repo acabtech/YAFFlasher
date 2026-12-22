@@ -133,6 +133,26 @@ class VerifyTests(unittest.TestCase):
         service.close()
         self.assertIn("2 address bytes", str(cm.exception))
 
+    def test_non_positive_page_size_is_rejected(self):
+        from yafflasher.operations import OperationError
+
+        service = I2cService(i2c_factory=lambda: FakeI2C(256))
+        with service:
+            with self.assertRaises(OperationError) as cm:
+                service.write(0x50, 0, b"abc", page_size=0)
+            with self.assertRaises(OperationError):
+                service.verify(0x50, 0, b"abc", page_size=-8)
+        service.close()
+        self.assertIn("page size", str(cm.exception))
+
+
+class EepromPageTests(unittest.TestCase):
+    def test_eeprom_rejects_non_positive_page_size(self):
+        from yafflasher.i2c import Eeprom
+
+        with self.assertRaises(ValueError):
+            Eeprom(FakeI2C(), 0x50, page_size=0)
+
 
 if __name__ == "__main__":
     unittest.main()

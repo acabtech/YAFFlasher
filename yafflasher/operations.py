@@ -320,6 +320,10 @@ class I2cService:
 
     def _eeprom(self, addr: int, addr_bytes: int,
                 page_size: int) -> Eeprom:
+        if page_size < 1:
+            raise OperationError(
+                f"page size must be a positive number of bytes, got {page_size}"
+            )
         return Eeprom(self.bus, addr, addr_bytes=addr_bytes, page_size=page_size)
 
     @staticmethod

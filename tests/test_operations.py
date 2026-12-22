@@ -238,5 +238,13 @@ class I2cServiceTests(unittest.TestCase):
         self.assertTrue(result.verified)
         self.assertEqual(result.sha256, hashlib.sha256(b"abc").hexdigest())
 
+    def test_non_positive_page_size_is_refused(self):
+        with I2cService(i2c_factory=FakeI2C) as i2c:
+            with self.assertRaises(OperationError) as caught:
+                i2c.write(0x50, 0, b"abc", page_size=0)
+            self.assertIn("page size", str(caught.exception))
+            with self.assertRaises(OperationError):
+                i2c.verify(0x50, 0, b"abc", page_size=-8)
+
 if __name__ == "__main__":
     unittest.main()

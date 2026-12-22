@@ -120,6 +120,21 @@ class CliI2cTests(unittest.TestCase):
             os.unlink(path)
         self.assertIn("write refused", str(caught.exception))
 
+    def test_write_rejects_zero_page_size_cleanly(self):
+        with tempfile.NamedTemporaryFile(delete=False) as f:
+            f.write(b"hello")
+            path = f.name
+        try:
+            with self.assertRaises(SystemExit) as caught:
+                self.run_cli(
+                    ["i2c", "write", "--input", path, "--addr", "0x50",
+                     "--page-size", "0"]
+                )
+        finally:
+            os.unlink(path)
+        self.assertIn("write refused", str(caught.exception))
+        self.assertIn("page size", str(caught.exception))
+
     def test_read_length_zero_uses_detected_capacity(self):
         self.bus.mem[0:256] = bytes(range(256))
         rc, out, err = self.run_cli(
