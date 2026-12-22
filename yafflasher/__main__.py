@@ -259,11 +259,12 @@ def _dispatch(args: argparse.Namespace) -> int:
                     length = info.capacity
                     print(f"detected {info.capacity} bytes at 0x{args.addr:02x}",
                           file=sys.stderr)
-                _output(
-                    i2c.read(args.addr, args.offset, length,
-                             addr_bytes=args.addr_bytes),
-                    args.output,
-                )
+                try:
+                    data = i2c.read(args.addr, args.offset, length,
+                                    addr_bytes=args.addr_bytes)
+                except OperationError as exc:
+                    sys.exit(f"read refused: {exc}")
+                _output(data, args.output)
             elif args.command == "verify":
                 with open(args.input, "rb") as f:
                     data = f.read()
@@ -275,6 +276,8 @@ def _dispatch(args: argparse.Namespace) -> int:
                     )
                 except VerifyError as exc:
                     sys.exit(f"verify FAILED: {exc}")
+                except OperationError as exc:
+                    sys.exit(f"verify refused: {exc}")
                 print(
                     f"verify OK: {len(data)} bytes at 0x{args.offset:06x} "
                     f"match SHA-256 {digest}"
@@ -282,12 +285,15 @@ def _dispatch(args: argparse.Namespace) -> int:
             elif args.command == "write":
                 with open(args.input, "rb") as f:
                     data = f.read()
-                result = i2c.write(
-                    args.addr, args.offset, data,
-                    addr_bytes=args.addr_bytes,
-                    page_size=args.page_size,
-                    verify=args.verify,
-                )
+                try:
+                    result = i2c.write(
+                        args.addr, args.offset, data,
+                        addr_bytes=args.addr_bytes,
+                        page_size=args.page_size,
+                        verify=args.verify,
+                    )
+                except OperationError as exc:
+                    sys.exit(f"write refused: {exc}")
                 msg = f"programmed {result.length} bytes at 0x{result.offset:06x}"
                 if result.sha256:
                     msg += f", verify OK (SHA-256 {result.sha256})"

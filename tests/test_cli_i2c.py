@@ -87,6 +87,39 @@ class CliI2cTests(unittest.TestCase):
         finally:
             os.unlink(path)
 
+    def test_read_refuses_out_of_range_offset_cleanly(self):
+        with self.assertRaises(SystemExit) as caught:
+            self.run_cli(["i2c", "read", "--addr", "0x50", "--offset", "-1"])
+        self.assertIn("read refused", str(caught.exception))
+
+    def test_verify_refuses_out_of_range_offset_cleanly(self):
+        with tempfile.NamedTemporaryFile(delete=False) as f:
+            f.write(b"hello")
+            path = f.name
+        try:
+            with self.assertRaises(SystemExit) as caught:
+                self.run_cli(
+                    ["i2c", "verify", "--input", path, "--addr", "0x50",
+                     "--offset", "0x100"]
+                )
+        finally:
+            os.unlink(path)
+        self.assertIn("verify refused", str(caught.exception))
+
+    def test_write_refuses_out_of_range_offset_cleanly(self):
+        with tempfile.NamedTemporaryFile(delete=False) as f:
+            f.write(b"hello")
+            path = f.name
+        try:
+            with self.assertRaises(SystemExit) as caught:
+                self.run_cli(
+                    ["i2c", "write", "--input", path, "--addr", "0x50",
+                     "--offset", "0x100"]
+                )
+        finally:
+            os.unlink(path)
+        self.assertIn("write refused", str(caught.exception))
+
     def test_read_length_zero_uses_detected_capacity(self):
         self.bus.mem[0:256] = bytes(range(256))
         rc, out, err = self.run_cli(
