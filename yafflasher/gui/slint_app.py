@@ -73,6 +73,24 @@ def human_size(n: int) -> str:
     return f"{n} B"
 
 
+def overflow_warning(capacity: Optional[int], offset: int,
+                     length: int) -> Optional[str]:
+    """Return the confirm-dialog text when a write would wrap, else None.
+
+    ``capacity`` is the detected chip size in bytes, or None when unknown
+    (the caller then writes without the overflow guard, as before).
+    """
+    end = offset + length
+    if capacity is None or end <= capacity:
+        return None
+    return (
+        f"The input file is {human_size(length)}, but the detected "
+        f"flash is only {human_size(capacity)}. Data past the end of "
+        "the chip wraps around and overwrites the start, and read-back "
+        "verification cannot detect that. Write anyway?"
+    )
+
+
 def format_duration(seconds: float) -> str:
     """Format a duration compactly for the progress line."""
     if seconds < 1:
@@ -577,24 +595,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             return
         verify = window.spi_verify
 
-        def after_read(data: bytes) -> None:
-            capacity = view.spi_capacity
-            if capacity is None:
-                probe = controller.spi_probe()
-                if probe is not None:
-                    capacity = probe.chip.capacity_bytes
-            end = offset + len(data)
-            if capacity is not None and end > capacity:
-                pending_write[:] = [(offset, data, verify)]
-                window.confirm_text = (
-                    f"The input file is {human_size(len(data))}, but the detected "
-                    f"flash is only {human_size(capacity)}. Data past the end of "
-                    "the chip wraps around and overwrites the start, and read-back "
-                    "verification cannot detect that. Write anyway?"
-                )
-                window.show_confirm = True
-                return
-            start_write(offset, data, verify)
+        def show_confirm(data: bytes, capacity: int) -> None:
+            pending_write[:] = [(offset, data, verify)]
+            window.confirm_text = overflow_warning(len(data), capacity)
+            window.show_confirm = True
 
         def work() -> None:
             try:
@@ -602,7 +606,18 @@ def main(argv: Optional[List[str]] = None) -> int:
             except OSError as exc:
                 view.post(lambda: view.log(f"cannot read {path}: {exc}"))
                 return
-            view.post(lambda: after_read(data))
+            # The JEDEC probe talks to hardware and can stall on a slow or
+            # absent chip, so it runs here on the worker thread, never on
+            # the Slint event loop; view.post only presents the outcome.
+            capacity = view.spi_capacity
+            if capacity is None:
+                probe = controller.spi_probe()
+                if probe is not None:
+                    capacity = probe.chip.capacity_bytes
+            if overflow_warning(capacity, offset, len(data)) is not None:
+                view.post(lambda: show_confirm(data, capacity))
+                return
+            view.post(lambda: start_write(offset, data, verify))
 
         if not dialog_runner.run(work):
             view.log("wait for the current file operation to finish")

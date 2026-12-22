@@ -21,6 +21,7 @@ from yafflasher.gui.slint_app import (  # noqa: E402
     format_duration,
     hex_dump,
     human_size,
+    overflow_warning,
     parse_int,
 )
 
@@ -69,6 +70,15 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(path.parent, Path("/tmp"))
         self.assertTrue(path.name.startswith("yafflasher-spi-0x0-"))
         self.assertTrue(path.name.endswith(".bin"))
+
+    def test_overflow_warning_fires_only_past_the_chip(self):
+        self.assertIsNone(overflow_warning(None, 0, 1 << 20))
+        self.assertIsNone(overflow_warning(4096, 0, 8))
+        self.assertIsNone(overflow_warning(4096, 4088, 8))
+        warning = overflow_warning(4096, 4095, 8)
+        self.assertIn("8 B", warning)
+        self.assertIn("4 KiB", warning)
+        self.assertIn("Write anyway?", warning)
 
 
 class SlintViewTests(unittest.TestCase):
