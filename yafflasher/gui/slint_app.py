@@ -565,20 +565,22 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     pending_write: List[Tuple[int, bytes, bool]] = []
 
+    def run_write(offset: int, data: bytes, verify: bool,
+                  allow_overflow: bool = False) -> None:
+        """Program the flash and log the outcome; must run on a worker."""
+        result = controller.spi_write(
+            offset, data, verify=verify, allow_overflow=allow_overflow
+        )
+        if result is None:
+            return
+        message = f"programmed {result.length} bytes at 0x{result.offset:06x}"
+        if result.sha256:
+            message += f", verify OK (SHA-256 {result.sha256})"
+        view.post(lambda: view.log(message))
+
     def start_write(offset: int, data: bytes, verify: bool,
                     allow_overflow: bool = False) -> None:
-        def work() -> None:
-            result = controller.spi_write(
-                offset, data, verify=verify, allow_overflow=allow_overflow
-            )
-            if result is None:
-                return
-            message = f"programmed {result.length} bytes at 0x{result.offset:06x}"
-            if result.sha256:
-                message += f", verify OK (SHA-256 {result.sha256})"
-            view.post(lambda: view.log(message))
-
-        run_task(work)
+        run_task(lambda: run_write(offset, data, verify, allow_overflow))
 
     def write_spi() -> None:
         if not window.write_armed:
@@ -595,9 +597,9 @@ def main(argv: Optional[List[str]] = None) -> int:
             return
         verify = window.spi_verify
 
-        def show_confirm(data: bytes, capacity: int) -> None:
+        def show_confirm(data: bytes, capacity: Optional[int]) -> None:
             pending_write[:] = [(offset, data, verify)]
-            window.confirm_text = overflow_warning(len(data), capacity)
+            window.confirm_text = overflow_warning(capacity, offset, len(data))
             window.show_confirm = True
 
         def work() -> None:
@@ -607,20 +609,22 @@ def main(argv: Optional[List[str]] = None) -> int:
                 view.post(lambda: view.log(f"cannot read {path}: {exc}"))
                 return
             # The JEDEC probe talks to hardware and can stall on a slow or
-            # absent chip, so it runs here on the worker thread, never on
-            # the Slint event loop; view.post only presents the outcome.
+            # absent chip, so it runs here on the operation worker thread,
+            # never on the Slint event loop; view.post only presents the
+            # outcome.  It is quiet: probing is a preflight step of one user
+            # operation, so it must not emit its own BUSY/IDLE pair and flip
+            # the UI back to Ready mid-operation.
             capacity = view.spi_capacity
             if capacity is None:
-                probe = controller.spi_probe()
+                probe = controller.spi_probe(quiet=True)
                 if probe is not None:
                     capacity = probe.chip.capacity_bytes
             if overflow_warning(capacity, offset, len(data)) is not None:
                 view.post(lambda: show_confirm(data, capacity))
                 return
-            view.post(lambda: start_write(offset, data, verify))
+            run_write(offset, data, verify)
 
-        if not dialog_runner.run(work):
-            view.log("wait for the current file operation to finish")
+        run_task(work)
 
     def confirm_write() -> None:
         window.show_confirm = False
@@ -702,7 +706,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         def work() -> None:
             read_length = length
             if read_length == 0:
-                info = controller.i2c_detect(addr, addr_bytes=addr_bytes)
+                # Quiet: auto-detect is a preflight step of the read, not a
+                # separate user operation — only the read itself should emit
+                # the BUSY/IDLE pair that drives Ready and the completion
+                # sound.
+                info = controller.i2c_detect(
+                    addr, addr_bytes=addr_bytes, quiet=True
+                )
                 if info is None or not info.capacity:
                     view.post(
                         lambda: view.log(

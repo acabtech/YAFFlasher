@@ -28,6 +28,26 @@ class ControllerTests(unittest.TestCase):
         self.assertIn(EventKind.IDLE, kinds)
         ctl.close()
 
+    def test_quiet_probe_skips_busy_idle_but_keeps_results(self):
+        events = []
+        bus = FakeI2C()
+        bus.mem[0:256] = bytes(range(256))
+        ctl = FlasherController(
+            on_event=events.append, spi_factory=FakeSPI,
+            i2c_factory=lambda: bus,
+        )
+        self.assertTrue(ctl.connect_spi())
+        self.assertTrue(ctl.connect_i2c())
+        events.clear()
+        self.assertIsNotNone(ctl.spi_probe(quiet=True))
+        self.assertIsNotNone(ctl.i2c_detect(0x50, addr_bytes=1, quiet=True))
+        kinds = [e.kind for e in events]
+        self.assertNotIn(EventKind.BUSY, kinds)
+        self.assertNotIn(EventKind.IDLE, kinds)
+        self.assertIn(EventKind.SPI_PROBED, kinds)
+        self.assertIn(EventKind.I2C_DETECTED, kinds)
+        ctl.close()
+
     def test_spi_write_emits_result(self):
         events = []
         ctl = FlasherController(on_event=events.append, spi_factory=FakeSPI)

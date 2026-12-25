@@ -92,15 +92,24 @@ class FlasherController:
             f"{label} read SHA-256 {digest} ({len(data)} bytes)",
         )
 
-    def _run(self, label: str, action: Callable[[], object]) -> object:
-        self._emit(EventKind.BUSY, label)
+    def _run(self, label: str, action: Callable[[], object],
+             *, quiet: bool = False) -> object:
+        """Run ``action``, bracketing it with BUSY/IDLE events.
+
+        ``quiet`` suppresses those events for sub-steps the view composes
+        into a single user operation; only the enclosing operation should
+        drive the UI's busy/Ready state.
+        """
+        if not quiet:
+            self._emit(EventKind.BUSY, label)
         try:
             return action()
         except Exception as exc:  # surfaced to the view, not swallowed
             self._emit(EventKind.ERROR, f"{label}: {exc}")
             return None
         finally:
-            self._emit(EventKind.IDLE, label)
+            if not quiet:
+                self._emit(EventKind.IDLE, label)
 
     # -- connections ---------------------------------------------------
     @property
@@ -155,11 +164,12 @@ class FlasherController:
         self.disconnect_i2c()
 
     # -- SPI operations ------------------------------------------------
-    def spi_probe(self) -> Optional[SpiProbeResult]:
+    def spi_probe(self, quiet: bool = False) -> Optional[SpiProbeResult]:
+        """Detect the attached SPI flash chip."""
         if self._spi is None:
             self._emit(EventKind.ERROR, "SPI not connected")
             return None
-        result = self._run("probe", self._spi.probe)
+        result = self._run("probe", self._spi.probe, quiet=quiet)
         if isinstance(result, SpiProbeResult):
             self._emit(EventKind.SPI_PROBED, str(result.chip), payload=result)
         return result  # type: ignore[return-value]
@@ -234,14 +244,16 @@ class FlasherController:
         )
         return addresses
 
-    def i2c_detect(self, addr: int, addr_bytes: int = 1
-                   ) -> Optional[EepromInfo]:
+    def i2c_detect(self, addr: int, addr_bytes: int = 1,
+                   quiet: bool = False) -> Optional[EepromInfo]:
+        """Probe one I2C address for an EEPROM."""
         if self._i2c is None:
             self._emit(EventKind.ERROR, "I2C not connected")
             return None
         info = self._run(
             f"detect 0x{addr:02x}",
             lambda: self._i2c.detect(addr, addr_bytes=addr_bytes),
+            quiet=quiet,
         )
         if isinstance(info, EepromInfo):
             self._emit(EventKind.I2C_DETECTED, info.summary, payload=info)
