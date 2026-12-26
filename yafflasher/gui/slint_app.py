@@ -700,40 +700,44 @@ def main(argv: Optional[List[str]] = None) -> int:
             return
 
         def work() -> None:
-            read_length = length
-            if read_length == 0:
-                info = controller.i2c_detect(addr, addr_bytes=addr_bytes)
-                if info is None or not info.capacity:
-                    view.post(
-                        lambda: view.log(
-                            "capacity not detected; enter a length explicitly"
+            # One BUSY/IDLE pair for the whole detect+read sequence, so
+            # the UI does not flip to Ready (and replay the completion
+            # sound) between the two hardware steps.
+            with controller.operation("read"):
+                read_length = length
+                if read_length == 0:
+                    info = controller.i2c_detect(addr, addr_bytes=addr_bytes)
+                    if info is None or not info.capacity:
+                        view.post(
+                            lambda: view.log(
+                                "capacity not detected; enter a length explicitly"
+                            )
                         )
-                    )
-                    return
-                read_length = info.capacity
-            data = controller.i2c_read(
-                addr, offset, read_length,
-                addr_bytes=addr_bytes, page_size=page_size,
-            )
-            if data is None:
-                return
-
-            def done() -> None:
-                nonlocal last_i2c_read
-                last_i2c_read = (offset, data)
-                window.i2c_read_bytes = len(data)
-                if not window.i2c_output.strip():
-                    window.i2c_output = str(
-                        default_dump_path("i2c", f"0x{addr:02x}")
-                    )
-                view.log(
-                    f"read {len(data)} bytes ({human_size(len(data))}) at "
-                    f"0x{offset:06x}; save to {window.i2c_output}"
+                        return
+                    read_length = info.capacity
+                data = controller.i2c_read(
+                    addr, offset, read_length,
+                    addr_bytes=addr_bytes, page_size=page_size,
                 )
-                if len(data) <= 4096:
-                    view.log(hex_dump(data, offset))
+                if data is None:
+                    return
 
-            view.post(done)
+                def done() -> None:
+                    nonlocal last_i2c_read
+                    last_i2c_read = (offset, data)
+                    window.i2c_read_bytes = len(data)
+                    if not window.i2c_output.strip():
+                        window.i2c_output = str(
+                            default_dump_path("i2c", f"0x{addr:02x}")
+                        )
+                    view.log(
+                        f"read {len(data)} bytes ({human_size(len(data))}) at "
+                        f"0x{offset:06x}; save to {window.i2c_output}"
+                    )
+                    if len(data) <= 4096:
+                        view.log(hex_dump(data, offset))
+
+                view.post(done)
 
         run_task(work)
 

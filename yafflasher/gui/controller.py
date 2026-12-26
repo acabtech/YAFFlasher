@@ -15,6 +15,7 @@ Tkinter, GTK and Slint a view-only change.
 from __future__ import annotations
 
 import hashlib
+from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import Enum
 from typing import Callable, List, Optional
@@ -70,6 +71,10 @@ class FlasherController:
         self._i2c_factory = i2c_factory
         self._spi: Optional[SpiService] = None
         self._i2c: Optional[I2cService] = None
+        # Nesting depth of _run()/operation() scopes. The GUI serializes
+        # hardware work through one operation runner, so scopes only
+        # nest within a single worker thread.
+        self._op_depth = 0
 
     # -- events --------------------------------------------------------
     def _emit(self, kind: EventKind, message: str = "", *, done: int = 0,
@@ -93,14 +98,31 @@ class FlasherController:
         )
 
     def _run(self, label: str, action: Callable[[], object]) -> object:
-        self._emit(EventKind.BUSY, label)
+        with self.operation(label):
+            try:
+                return action()
+            except Exception as exc:  # surfaced to the view, not swallowed
+                self._emit(EventKind.ERROR, f"{label}: {exc}")
+                return None
+
+    @contextmanager
+    def operation(self, label: str):
+        """Group several hardware steps behind one BUSY/IDLE pair.
+
+        The view treats IDLE as end-of-operation (status "Ready" plus the
+        completion sound), so a multi-step action - auto-detect then
+        read, preflight probe then write - holds the operation open
+        across all of its controller calls; nested calls stay silent.
+        """
+        if self._op_depth == 0:
+            self._emit(EventKind.BUSY, label)
+        self._op_depth += 1
         try:
-            return action()
-        except Exception as exc:  # surfaced to the view, not swallowed
-            self._emit(EventKind.ERROR, f"{label}: {exc}")
-            return None
+            yield
         finally:
-            self._emit(EventKind.IDLE, label)
+            self._op_depth -= 1
+            if self._op_depth == 0:
+                self._emit(EventKind.IDLE, label)
 
     # -- connections ---------------------------------------------------
     @property

@@ -57,6 +57,35 @@ class ControllerTests(unittest.TestCase):
         self.assertIsNone(ctl.spi_probe())
         self.assertEqual(events[-1].kind, EventKind.ERROR)
 
+    def test_nested_operation_emits_one_busy_idle_pair(self):
+        events = []
+        ctl = FlasherController(on_event=events.append, i2c_factory=FakeI2C)
+        self.assertTrue(ctl.connect_i2c())
+        with ctl.operation("read"):
+            ctl.i2c_detect(0x50)  # intermediate step: stays silent
+            ctl.i2c_read(0x50, 0, 16)
+        busy = [e.message for e in events if e.kind is EventKind.BUSY]
+        idle = [e.message for e in events if e.kind is EventKind.IDLE]
+        self.assertEqual(busy, ["read"])
+        self.assertEqual(idle, ["read"])
+        ctl.close()
+
+    def test_nested_operation_error_still_closes_the_pair(self):
+        fake = FakeSPI()
+        fake.corrupt_reads = True
+        events = []
+        ctl = FlasherController(
+            on_event=events.append, spi_factory=lambda: fake
+        )
+        self.assertTrue(ctl.connect_spi())
+        with ctl.operation("write"):
+            ctl.spi_write(0, b"abc", verify=True)  # verify fails -> ERROR
+        kinds = [e.kind for e in events]
+        self.assertIn(EventKind.ERROR, kinds)
+        self.assertEqual(kinds.count(EventKind.BUSY), 1)
+        self.assertEqual(kinds.count(EventKind.IDLE), 1)
+        ctl.close()
+
     def test_spi_read_logs_checksum(self):
         events = []
         ctl = FlasherController(on_event=events.append, spi_factory=FakeSPI)
