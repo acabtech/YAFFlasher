@@ -597,7 +597,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
         def show_confirm(data: bytes, capacity: int) -> None:
             pending_write[:] = [(offset, data, verify)]
-            window.confirm_text = overflow_warning(len(data), capacity)
+            window.confirm_text = overflow_warning(capacity, offset, len(data))
             window.show_confirm = True
 
         def work() -> None:
