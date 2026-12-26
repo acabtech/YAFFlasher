@@ -135,6 +135,11 @@ class CliI2cTests(unittest.TestCase):
         self.assertIn("write refused", str(caught.exception))
         self.assertIn("page size", str(caught.exception))
 
+    def test_xfer_rejects_negative_read_length_cleanly(self):
+        with self.assertRaises(SystemExit) as caught:
+            self.run_cli(["i2c", "xfer", "--addr", "0x50", "--read", "-1"])
+        self.assertIn("xfer refused", str(caught.exception))
+
     def test_read_length_zero_uses_detected_capacity(self):
         self.bus.mem[0:256] = bytes(range(256))
         rc, out, err = self.run_cli(

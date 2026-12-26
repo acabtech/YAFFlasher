@@ -246,5 +246,17 @@ class I2cServiceTests(unittest.TestCase):
             with self.assertRaises(OperationError):
                 i2c.verify(0x50, 0, b"abc", page_size=-8)
 
+    def test_xfer_rejects_negative_read_length(self):
+        bus = FakeI2C(256)
+        snapshot = bytes(bus.mem)
+        with I2cService(i2c_factory=lambda: bus) as i2c:
+            with self.assertRaises(ValueError) as caught:
+                i2c.xfer(0x50, write=b"\x00", read=-1)
+            self.assertIn("non-negative", str(caught.exception))
+            with self.assertRaises(ValueError):
+                i2c.xfer(0x50, read=-4)
+        # nothing reached the bus
+        self.assertEqual(bytes(bus.mem), snapshot)
+
 if __name__ == "__main__":
     unittest.main()

@@ -209,7 +209,10 @@ def _dispatch(args: argparse.Namespace) -> int:
                         sys.exit(f"invalid hex payload for --write: {args.write!r}")
                 if payload is None and not args.read:
                     sys.exit("xfer needs --write and/or --read")
-                data = i2c.xfer(args.addr, write=payload, read=args.read)
+                try:
+                    data = i2c.xfer(args.addr, write=payload, read=args.read)
+                except ValueError as exc:
+                    sys.exit(f"xfer refused: {exc}")
                 if args.read:
                     _dump(data)
                 else:

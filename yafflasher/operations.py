@@ -312,6 +312,12 @@ class I2cService:
         messages: List[Sequence[object]] = []
         if write is not None:
             messages.append((addr, False, write))
+        if read is None:
+            read = 0
+        if read < 0:
+            raise ValueError(
+                "read length must be a non-negative number of bytes"
+            )
         if read:
             messages.append((addr, True, read))
         if not messages:
