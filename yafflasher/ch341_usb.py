@@ -408,18 +408,26 @@ class CH341USB:
                 raise CH341Error(f"short queued read: {in_done}/{read_len}")
             return bytes(buf[:read_len])
         finally:
-            # Only drain the event loop when something was actually cancelled.
-            cancelled = []
+            # Cancel every transfer still marked active, then reap the
+            # event loop until they settle — regardless of the cancel
+            # return code. libusb_cancel_transfer can fail with
+            # LIBUSB_ERROR_NOT_FOUND for a transfer that already
+            # completed but whose callback has not been dispatched yet;
+            # that completion must still be reaped here, or it fires
+            # after the next call resets its state slot (corrupting that
+            # call's bookkeeping) or writes into a buffer this call no
+            # longer owns (_in_buf is reallocated for larger reads).
+            pending = []
             if self._out_state.value == -1:
-                if lib.libusb_cancel_transfer(self._out_transfer) == 0:
-                    cancelled.append(self._out_state)
+                lib.libusb_cancel_transfer(self._out_transfer)
+                pending.append(self._out_state)
             for transfer, state in zip(in_transfers, states):
                 if state.value == -1:
-                    if lib.libusb_cancel_transfer(transfer) == 0:
-                        cancelled.append(state)
-            if cancelled:
+                    lib.libusb_cancel_transfer(transfer)
+                    pending.append(state)
+            if pending:
                 deadline = time.monotonic() + 1.0
-                while (any(s.value == -1 for s in cancelled)
+                while (any(s.value == -1 for s in pending)
                        and time.monotonic() < deadline):
                     tv = _Timeval(0, 10000)
                     lib.libusb_handle_events_timeout(
