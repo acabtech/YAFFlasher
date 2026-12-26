@@ -606,21 +606,31 @@ def main(argv: Optional[List[str]] = None) -> int:
             except OSError as exc:
                 view.post(lambda: view.log(f"cannot read {path}: {exc}"))
                 return
-            # The JEDEC probe talks to hardware and can stall on a slow or
-            # absent chip, so it runs here on the worker thread, never on
-            # the Slint event loop; view.post only presents the outcome.
-            capacity = view.spi_capacity
-            if capacity is None:
-                probe = controller.spi_probe()
-                if probe is not None:
-                    capacity = probe.chip.capacity_bytes
-            if overflow_warning(capacity, offset, len(data)) is not None:
-                view.post(lambda: show_confirm(data, capacity))
+            result = None
+            # One BUSY/IDLE pair for the whole preflight+write sequence.
+            # The JEDEC preflight probe talks to hardware and can stall on
+            # a slow or absent chip, so it runs here on the worker thread
+            # and through the same runner as every other operation - never
+            # on the Slint event loop, never beside an in-flight op.
+            with controller.operation("write"):
+                capacity = view.spi_capacity
+                if capacity is None:
+                    probe = controller.spi_probe()
+                    if probe is not None:
+                        capacity = probe.chip.capacity_bytes
+                if overflow_warning(capacity, offset, len(data)) is not None:
+                    view.post(lambda: show_confirm(data, capacity))
+                    return
+                result = controller.spi_write(offset, data, verify=verify)
+            if result is None:
                 return
-            view.post(lambda: start_write(offset, data, verify))
+            message = f"programmed {result.length} bytes at 0x{result.offset:06x}"
+            if result.sha256:
+                message += f", verify OK (SHA-256 {result.sha256})"
+            view.post(lambda: view.log(message))
 
-        if not dialog_runner.run(work):
-            view.log("wait for the current file operation to finish")
+        if not runner.run(work):
+            view.log("wait for the current operation to finish")
 
     def confirm_write() -> None:
         window.show_confirm = False
